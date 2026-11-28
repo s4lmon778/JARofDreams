@@ -1,0 +1,176 @@
+[
+ {
+  "area": "Algerian",
+  "country": "Algeria",
+  "cca3": "DZA",
+  "n": 12
+ },
+ {
+  "area": "Australian",
+  "country": "Australia",
+  "cca3": "AUS",
+  "n": 13
+ },
+ {
+  "area": "Canadian",
+  "country": "Canada",
+  "cca3": "CAN",
+  "n": 22
+ },
+ {
+  "area": "Chinese",
+  "country": "China",
+  "cca3": "CHN",
+  "n": 27
+ },
+ {
+  "area": "Croatian",
+  "country": "Croatia",
+  "cca3": "HRV",
+  "n": 8
+ },
+ {
+  "area": "Egyptian",
+  "country": "Egypt",
+  "cca3": "EGY",
+  "n": 8
+ },
+ {
+  "area": "Greek",
+  "country": "Greece",
+  "cca3": "GRC",
+  "n": 8
+ },
+ {
+  "area": "Irish",
+  "country": "Ireland",
+  "cca3": "IRL",
+  "n": 8
+ },
+ {
+  "area": "Italian",
+  "country": "Italy",
+  "cca3": "ITA",
+  "n": 21
+ },
+ {
+  "area": "Jamaican",
+  "country": "Jamaica",
+  "cca3": "JAM",
+  "n": 27
+ },
+ {
+  "area": "Japanese",
+  "country": "Japan",
+  "cca3": "JPN",
+  "n": 9
+ },
+ {
+  "area": "Kenyan",
+  "country": "Kenya",
+  "cca3": "KEN",
+  "n": 5
+ },
+ {
+  "area": "Malaysian",
+  "country": "Malaysia",
+  "cca3": "MYS",
+  "n": 8
+ },
+ {
+  "area": "Mexican",
+  "country": "Mexico",
+  "cca3": "MEX",
+  "n": 6
+ },
+ {
+  "area": "Moroccan",
+  "country": "Morocco",
+  "cca3": "MAR",
+  "n": 6
+ },
+ {
+  "area": "Filipino",
+  "country": "Philippines",
+  "cca3": "PHL",
+  "n": 8
+ },
+ {
+  "area": "Polish",
+  "country": "Poland",
+  "cca3": "POL",
+  "n": 27
+ },
+ {
+  "area": "Portuguese",
+  "country": "Portugal",
+  "cca3": "PRT",
+  "n": 8
+ },
+ {
+  "area": "Russian",
+  "country": "Russia",
+  "cca3": "RUS",
+  "n": 7
+ },
+ {
+  "area": "Saudi Arabian",
+  "country": "Saudi Arabia",
+  "cca3": "SAU",
+  "n": 12
+ },
+ {
+  "area": "Spanish",
+  "country": "Spain",
+  "cca3": "ESP",
+  "n": 48
+ },
+ {
+  "area": "Syrian",
+  "country": "Syria",
+  "cca3": "SYR",
+  "n": 6
+ },
+ {
+  "area": "Thai",
+  "country": "Thailand",
+  "cca3": "THA",
+  "n": 27
+ },
+ {
+  "area": "Tunisian",
+  "country": "Tunisia",
+  "cca3": "TUN",
+  "n": 8
+ },
+ {
+  "area": "Turkish",
+  "country": "Turkey",
+  "cca3": "TUR",
+  "n": 30
+ },
+ {
+  "area": "Ukrainian",
+  "country": "Ukraine",
+  "cca3": "UKR",
+  "n": 7
+ },
+ {
+  "area": "British",
+  "country": "United Kingdom",
+  "cca3": "GBR",
+  "n": 60
+ },
+ {
+  "area": "Uruguayan",
+  "country": "Uruguay",
+  "cca3": "URY",
+  "n": 9
+ },
+ {
+  "area": "Vietnamese",
+  "country": "Vietnam",
+  "cca3": "VNM",
+  "n": 27
+ }
+]
