@@ -12,7 +12,7 @@ import { Cutaway } from './cutaway.js';
 export const PALETTE = {
   ocean: new THREE.Color('#2F95F0'),
   paper: new THREE.Color('#4FC25A'),
-  side: new THREE.Color('#2E8A3A'),
+  side: new THREE.Color('#1F6B2B'),
   ghost: new THREE.Color('#9CC9A2'),
   ghostSide: new THREE.Color('#7BA883'),
   ink: new THREE.Color('#17212B'),
@@ -23,8 +23,8 @@ export const PALETTE = {
 const TINTS = ['#9BE15D', '#2FC48C', '#C9E43C', '#1FB5A8', '#6FD66B', '#E3D94A', '#45C9B0', '#A8EB8A'].map((c) => new THREE.Color(c));
 
 export const R_BOTTOM = 0.962;
-export const R_TOP = 1.012;
-const R_LINE = 1.0128;
+export const R_TOP = 1.024;
+const R_LINE = 1.0248;
 const CURVE_RES = 2.5;
 const DEG = Math.PI / 180;
 
@@ -99,6 +99,8 @@ class CountryView {
     // Sides + top cap only: the underside is never in view, and skipping it saves a draw call per piece.
     const geo = new ConicPolygonGeometry(shape.coords, R_BOTTOM, R_TOP, false, true, true, CURVE_RES);
     const mesh = new THREE.Mesh(geo, [this.side, topMat]);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
     mesh.userData.view = this;
     const line = new THREE.LineSegments(ringSegments(shape.coords, R_LINE), this.line);
     line.raycast = () => {};
@@ -174,6 +176,8 @@ export class Globe {
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.localClippingEnabled = true;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.setClearColor(0x000000, 0);
     container.appendChild(renderer.domElement);
     this.renderer = renderer;
@@ -185,11 +189,20 @@ export class Globe {
     scene.add(camera);
     this.camera = camera;
 
-    scene.add(new THREE.HemisphereLight(0xffffff, 0xb9b09f, 1.7));
-    const key = new THREE.DirectionalLight(0xffffff, 2.1);
-    key.position.set(-2.2, 2.6, 3);
+    // Strong key light from the upper left with soft shadows, low fill: land blocks
+    // cast onto the sea and lifted pieces cast onto the globe, so depth reads at a glance.
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x8a9a8c, 0.95));
+    const key = new THREE.DirectionalLight(0xffffff, 3.3);
+    key.position.set(-2.4, 2.8, 2.2);
+    key.castShadow = true;
+    key.shadow.mapSize.set(2048, 2048);
+    Object.assign(key.shadow.camera, { left: -1.4, right: 1.4, top: 1.4, bottom: -1.4, near: 0.1, far: 30 });
+    key.shadow.bias = -0.0004;
+    key.shadow.normalBias = 0.012;
+    key.shadow.radius = 3;
     camera.add(key);
-    const rim = new THREE.DirectionalLight(0xe8f1ff, 0.5);
+    this.key = key;
+    const rim = new THREE.DirectionalLight(0xdff0ff, 0.9);
     rim.position.set(3, -1, -2);
     camera.add(rim);
 
@@ -206,8 +219,9 @@ export class Globe {
     this.root = new THREE.Group();
     scene.add(this.root);
 
-    this.oceanMat = new THREE.MeshStandardMaterial({ color: PALETTE.ocean, roughness: 0.78, metalness: 0 });
+    this.oceanMat = new THREE.MeshStandardMaterial({ color: PALETTE.ocean, roughness: 0.4, metalness: 0 });
     this.ocean = new THREE.Mesh(new THREE.SphereGeometry(1, 128, 96), this.oceanMat);
+    this.ocean.receiveShadow = true;
     this.ocean.userData.ocean = true;
     this.root.add(this.ocean);
 
@@ -216,19 +230,6 @@ export class Globe {
     this.graticule.raycast = () => {};
     this.root.add(this.graticule);
 
-    this.halo = new THREE.Mesh(
-      new THREE.SphereGeometry(1.2, 64, 48),
-      new THREE.ShaderMaterial({
-        side: THREE.BackSide, transparent: true, depthWrite: false,
-        uniforms: { color: { value: new THREE.Color('#9FD4FF') } },
-        vertexShader: `varying vec3 vN; varying vec3 vV;
-          void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`,
-        fragmentShader: `uniform vec3 color; varying vec3 vN; varying vec3 vV;
-          void main(){ float d = -dot(vN, vV); float a = clamp(d / 0.55, 0.0, 1.0); gl_FragColor = vec4(color, a * a * 0.6); }`,
-      }),
-    );
-    this.halo.raycast = () => {};
-    this.root.add(this.halo);
 
     this.views = new Map();
     atlas.countries.forEach((c) => {
@@ -247,6 +248,7 @@ export class Globe {
     this.bindEvents();
 
     this.frameTimes = [];
+    this.lockQuality = new URLSearchParams(location.search).has('hq');
     this.resize();
     new ResizeObserver(() => this.resize()).observe(container);
   }
@@ -529,8 +531,16 @@ export class Globe {
     if (this.frameTimes.length < 90) return;
     const avg = this.frameTimes.reduce((a, b) => a + b, 0) / this.frameTimes.length;
     this.frameTimes.length = 0;
+    if (this.lockQuality || avg <= 1 / 38) return;
+    // First drop the soft shadows, then the pixel ratio.
+    if (this.renderer.shadowMap.enabled) {
+      this.renderer.shadowMap.enabled = false;
+      this.key.castShadow = false;
+      this.scene.traverse((o) => { if (o.material) [].concat(o.material).forEach((m) => (m.needsUpdate = true)); });
+      return;
+    }
     const pr = this.renderer.getPixelRatio();
-    if (avg > 1 / 38 && pr > 1) {
+    if (pr > 1) {
       this.renderer.setPixelRatio(Math.max(1, pr - 0.25));
       this.resize();
     }

@@ -48,6 +48,7 @@ export class WeatherLayer {
     const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6 });
     this.mesh = new THREE.InstancedMesh(geo, mat, this.entries.length);
     this.mesh.visible = this.visible;
+    this.mesh.castShadow = true;
     const col = new THREE.Color();
     this.entries.forEach((e, i) => {
       e.dir = ll2v(e.lat, e.lon);

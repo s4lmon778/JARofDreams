@@ -17,7 +17,7 @@ function arcPoints(a, b, out) {
     const s = i / SEG;
     const wa = Math.sin((1 - s) * ang) / sinA;
     const wb = Math.sin(s * ang) / sinA;
-    const r = 1.016 + alt * Math.sin(Math.PI * s);
+    const r = 1.03 + alt * Math.sin(Math.PI * s);
     out.push(new THREE.Vector3().copy(a).multiplyScalar(wa).addScaledVector(b, wb).normalize().multiplyScalar(r));
   }
   return out;
@@ -122,7 +122,7 @@ class Comet {
   }
 
   rippleAt(c) {
-    this.ripple.position.copy(c.dir).multiplyScalar(1.02);
+    this.ripple.position.copy(c.dir).multiplyScalar(1.03);
     this.ripple.lookAt(c.dir.clone().multiplyScalar(2));
     this.ripple.visible = true;
     this.rippleT = clock.t;
