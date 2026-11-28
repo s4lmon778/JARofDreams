@@ -10,17 +10,17 @@ import { WeatherLayer } from './weatherLayer.js';
 import { Cutaway } from './cutaway.js';
 
 export const PALETTE = {
-  ocean: new THREE.Color('#B4CAD4'),
-  paper: new THREE.Color('#FBF9F3'),
-  side: new THREE.Color('#D6CDBB'),
-  ghost: new THREE.Color('#D2DBDF'),
-  ghostSide: new THREE.Color('#BCC8CE'),
+  ocean: new THREE.Color('#2F95F0'),
+  paper: new THREE.Color('#4FC25A'),
+  side: new THREE.Color('#2E8A3A'),
+  ghost: new THREE.Color('#9CC9A2'),
+  ghostSide: new THREE.Color('#7BA883'),
   ink: new THREE.Color('#17212B'),
   accent: new THREE.Color('#FF4F1A'),
 };
 
-// Muted paper tints, one per subregion inside a torn-down region.
-const TINTS = ['#F2DFC6', '#D9E6D6', '#E0DAEE', '#F0D6D2', '#D5E2EC', '#EEE7C4', '#E3D3C3', '#D3E8E4'].map((c) => new THREE.Color(c));
+// Vivid greens, one per subregion inside a torn-down region.
+const TINTS = ['#9BE15D', '#2FC48C', '#C9E43C', '#1FB5A8', '#6FD66B', '#E3D94A', '#45C9B0', '#A8EB8A'].map((c) => new THREE.Color(c));
 
 export const R_BOTTOM = 0.962;
 export const R_TOP = 1.012;
@@ -220,11 +220,11 @@ export class Globe {
       new THREE.SphereGeometry(1.2, 64, 48),
       new THREE.ShaderMaterial({
         side: THREE.BackSide, transparent: true, depthWrite: false,
-        uniforms: { color: { value: new THREE.Color('#F7FBFD') } },
+        uniforms: { color: { value: new THREE.Color('#9FD4FF') } },
         vertexShader: `varying vec3 vN; varying vec3 vV;
           void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`,
         fragmentShader: `uniform vec3 color; varying vec3 vN; varying vec3 vV;
-          void main(){ float d = -dot(vN, vV); float a = clamp(d / 0.55, 0.0, 1.0); gl_FragColor = vec4(color, a * a * 0.9); }`,
+          void main(){ float d = -dot(vN, vV); float a = clamp(d / 0.55, 0.0, 1.0); gl_FragColor = vec4(color, a * a * 0.6); }`,
       }),
     );
     this.halo.raycast = () => {};
