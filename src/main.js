@@ -16,6 +16,7 @@ import { GameHost } from './games/host.js';
 import { account } from './services/account.js';
 import { loadIndicators } from './services/worldbank.js';
 import { loadGlobalWeather, describe } from './services/weather.js';
+import { loadDesk } from './services/news.js';
 
 const $ = (s) => document.querySelector(s);
 const size = (n) => (n.members ? n.members.length : 1);
@@ -56,6 +57,7 @@ class App {
     setTimeout(() => $('#loader').remove(), 900);
     this.loadLive();
     this.loadWeather();
+    loadDesk();
     account.init();
     this.refreshPins();
   }
@@ -250,6 +252,8 @@ class App {
       else if (act === 'weather') this.setWeather(!this.weatherOn);
       else if (act === 'games') this.openGames();
       else if (act === 'jar') this.openJar();
+      else if (act === 'news') this.openTab('news');
+      else if (act === 'facts') this.openTab('facts');
     });
     $('#crumbs').addEventListener('click', (e) => {
       const b = e.target.closest('[data-key]');
@@ -259,6 +263,17 @@ class App {
       if (key.startsWith('pieces:')) return;
       this.goKey(key);
     });
+  }
+
+  /** Opens a panel tab for whatever is in focus — at world level, for the whole planet. */
+  openTab(tab) {
+    if (this.mode === 'game') return;
+    if (this.cutawayOn) this.setCutaway(false);
+    this.panel.tab = tab;
+    if (this.focus.level === 'world') {
+      this.globe.setInset(...this.panelInset());
+      this.panel.show(this.atlas.world, 'world');
+    } else this.panel.render();
   }
 
   setCutaway(on) {
@@ -457,6 +472,8 @@ class App {
       else if (e.key === 'c') this.setCutaway(!this.cutawayOn);
       else if (e.key === 'g') this.openGames();
       else if (e.key === 'j') this.openJar();
+      else if (e.key === 'n') this.openTab('news');
+      else if (e.key === 'f') this.openTab('facts');
     });
     window.addEventListener('resize', () => {
       if (this.focus.level !== 'world' || this.mode === 'game') this.globe.setInset(...this.panelInset());

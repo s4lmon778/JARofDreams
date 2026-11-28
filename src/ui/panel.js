@@ -2,7 +2,13 @@ import { population } from '../data/geo.js';
 import { loadForecast, describe } from '../services/weather.js';
 import { tempColor } from '../globe/weatherLayer.js';
 import { renderJar, jarCount } from './jar.js';
-import { esc, compact, km2, money, deg, flagUrl } from './format.js';
+import { esc, compact, km2, money, deg, flagUrl, timeAgo } from './format.js';
+import { deskFor, gdeltFor, wikiFor, loadDesk, deskInfo } from '../services/news.js';
+import { computedFacts, wikidataFacts, wikipediaSummary } from '../services/facts.js';
+import { account, uid } from '../services/account.js';
+
+const TABS = [['overview', 'Overview'], ['weather', 'Weather'], ['news', 'News'], ['facts', 'Facts'], ['jar', 'Jar']];
+const NEWS_KIND = { gdelt: 'Local press', desk: 'News desk', wiki: 'Wikipedia' };
 
 const KIND = { world: 'Planet', region: 'Region', subregion: 'Subregion', country: 'Country', pieces: 'Pieces' };
 
@@ -15,14 +21,15 @@ export class Panel {
     this.tab = 'overview';
     this.node = null;
     this.level = null;
+    this.newsFilter = 'all';
+    this.english = false;
+    this.news = new Map();
     el.addEventListener('click', (e) => this.onClick(e));
   }
 
   show(node, level) {
-    const changed = this.node !== node;
     this.node = node;
     this.level = level;
-    if (changed && this.tab === 'weather' && node.kind === 'world') this.tab = 'overview';
     this.el.hidden = false;
     requestAnimationFrame(() => this.el.classList.add('open'));
     this.render();
@@ -37,7 +44,8 @@ export class Panel {
   /** Re-render when data changes, but never while the user types in the jar. */
   refresh() {
     if (!this.node) return;
-    if (this.tab === 'jar') { this.updateTabs(); return; }
+    // Never yank the page out from under someone typing in the jar or reading a list.
+    if (this.tab === 'jar' || this.tab === 'news' || this.tab === 'facts') { this.updateTabs(); return; }
     this.render();
   }
 
@@ -58,12 +66,14 @@ export class Panel {
         <button class="icon close" data-act="close" aria-label="Close panel">×</button>
       </header>
       <nav class="tabs" role="tablist">
-        ${['overview', 'weather', 'jar'].map((t) => `<button role="tab" class="tab ${this.tab === t ? 'on' : ''}" data-tab="${t}">${t === 'jar' ? 'Jar' : t[0].toUpperCase() + t.slice(1)}${t === 'jar' ? `<span class="badge" data-badge>${jarCount(n.key) || ''}</span>` : ''}</button>`).join('')}
+        ${TABS.map(([t, label]) => `<button role="tab" class="tab ${this.tab === t ? 'on' : ''}" data-tab="${t}">${label}${t === 'jar' ? `<span class="badge" data-badge>${jarCount(n.key) || ''}</span>` : ''}</button>`).join('')}
       </nav>
       <div class="p-body" data-body></div>`;
     const body = this.el.querySelector('[data-body]');
     if (this.tab === 'overview') body.innerHTML = this.overview(n, level);
     else if (this.tab === 'weather') this.weather(body, n);
+    else if (this.tab === 'news') this.newsTab(body, n);
+    else if (this.tab === 'facts') this.factsTab(body, n);
     else renderJar(body, n, { onChange: () => { this.updateTabs(); this.app.refreshPins(); } });
   }
 
@@ -196,7 +206,118 @@ export class Panel {
     }
   }
 
+  // ---------------------------------------------------------------- news
+  newsState(n) {
+    const key = n.key + (this.english ? ':en' : '');
+    if (!this.news.has(key)) {
+      const st = { gdelt: null, desk: null, wiki: null, err: {} };
+      this.news.set(key, st);
+      const app = this.app;
+      const done = () => { if (this.node === n && this.tab === 'news') this.drawNews(n); };
+      loadDesk().then(() => { st.desk = deskFor(n, app.atlas); done(); });
+      wikiFor(n, app.atlas).then((r) => { st.wiki = r; }, (e) => { st.wiki = []; st.err.wiki = e.message; }).then(done);
+      gdeltFor(n, app.atlas, { english: this.english }).then((r) => { st.gdelt = r; }, (e) => { st.gdelt = []; st.err.gdelt = e.message; }).then(done);
+    }
+    return this.news.get(key);
+  }
+
+  newsTab(body, n) {
+    body.innerHTML = `
+      <div class="nf">
+        <div class="chips">${[['all', 'All'], ['gdelt', 'Local press'], ['desk', 'News desk'], ['wiki', 'Wikipedia']].map(([k, l]) => `<button class="chip ${this.newsFilter === k ? 'on' : ''}" data-nf="${k}">${l}<span class="cnt" data-count="${k}"></span></button>`).join('')}</div>
+        <label class="nf-en"><input type="checkbox" data-en ${this.english ? 'checked' : ''} /> English only</label>
+      </div>
+      <p class="muted nf-sum" data-sum>Gathering stories…</p>
+      <div class="news-list" data-list></div>
+      <p class="src" data-src></p>`;
+    this.drawNews(n);
+  }
+
+  drawNews(n) {
+    const body = this.el.querySelector('[data-body]');
+    if (!body || !body.querySelector('[data-list]')) return;
+    const st = this.newsState(n);
+    const lists = { gdelt: st.gdelt || [], desk: st.desk || [], wiki: st.wiki || [] };
+    for (const k of Object.keys(lists)) {
+      const c = body.querySelector(`[data-count="${k}"]`);
+      if (c) c.textContent = st[k] ? lists[k].length : '…';
+    }
+    const allc = body.querySelector('[data-count="all"]');
+    if (allc) allc.textContent = lists.gdelt.length + lists.desk.length + lists.wiki.length;
+    let items;
+    if (this.newsFilter === 'all') {
+      // Keep it many-voiced: at most three stories per outlet, newest first.
+      const per = new Map();
+      items = [...lists.desk, ...lists.wiki, ...lists.gdelt]
+        .sort((a, b) => (b.t || 0) - (a.t || 0))
+        .filter((i) => { per.set(i.source, (per.get(i.source) || 0) + 1); return per.get(i.source) <= 3; })
+        .slice(0, 70);
+    } else items = lists[this.newsFilter].slice(0, 80);
+    const outlets = new Set(items.map((i) => i.source));
+    const pending = ['gdelt', 'desk', 'wiki'].filter((k) => !st[k]).map((k) => NEWS_KIND[k]);
+    body.querySelector('[data-sum]').textContent = items.length
+      ? `${items.length} stories from ${outlets.size} outlets${pending.length ? ` · still loading ${pending.join(', ')}…` : ''}`
+      : pending.length ? 'Gathering stories…' : 'No stories found in the last few days.';
+    const foreign = (i) => i.lang && i.lang !== 'English';
+    body.querySelector('[data-list]').innerHTML = items.map((i) => `
+      <article class="news">
+        <div class="news-m"><span class="nb nb-${i.kind}">${NEWS_KIND[i.kind]}</span><b>${esc(i.source)}</b>${i.where ? ` · ${esc(i.where)}` : ''}${foreign(i) ? ` · <span class="lang">${esc(i.lang)}</span> · <a class="tr" href="https://translate.google.com/translate?sl=auto&tl=en&u=${encodeURIComponent(i.link)}" target="_blank" rel="noopener noreferrer">translate</a>` : ''}${i.t ? ` · ${timeAgo(i.t)}` : ''}</div>
+        <a class="news-t" href="${esc(i.link)}" target="_blank" rel="noopener noreferrer">${esc(i.title)}</a>
+        ${i.summary ? `<div class="news-s">${esc(i.summary)}</div>` : ''}
+        ${i.topic ? `<div class="news-s">${esc(i.topic)}</div>` : ''}
+      </article>`).join('');
+    const d = deskInfo();
+    const errs = Object.entries(st.err).map(([k, v]) => `${NEWS_KIND[k]} unavailable (${esc(v)})`);
+    body.querySelector('[data-src]').innerHTML = `<b>Local press</b>: <a href="https://www.gdeltproject.org" target="_blank" rel="noopener">GDELT</a>, outlets based in the place, last 3 days. ` +
+      `<b>News desk</b>: ${d ? `${d.outlets} regional and national outlets via RSS, refreshed ${timeAgo(Date.parse(d.updated))}` : 'not available in this build'}. ` +
+      `<b>Wikipedia</b>: <a href="https://en.wikipedia.org/wiki/Portal:Current_events" target="_blank" rel="noopener">Current events</a>, last 3 days.` +
+      (errs.length ? `<br>${errs.join(' · ')}` : '');
+  }
+
+  // ---------------------------------------------------------------- facts
+  factsTab(body, n) {
+    const app = this.app;
+    const ctx = { atlas: app.atlas, weatherFor: (c) => app.weatherFor(c) };
+    const local = computedFacts(n, ctx);
+    const li = (f, i) => `
+      <li class="fact"><span class="fact-i">${f.icon}</span><div><p>${f.html}</p><span class="fact-src">${esc(f.src)}</span></div>
+      <button class="icon" data-save="${i}" title="Save to this place's jar" aria-label="Save fact to jar">＋</button></li>`;
+    this.facts = local;
+    body.innerHTML = `
+      <div data-wiki></div>
+      <ol class="facts" data-facts>${local.map(li).join('')}</ol>
+      <p class="muted" data-more>Asking Wikidata…</p>`;
+    wikidataFacts(n, app.atlas)
+      .then(async ({ facts, article }) => {
+        if (this.node !== n || this.tab !== 'facts') return;
+        const start = this.facts.length;
+        this.facts = this.facts.concat(facts);
+        body.querySelector('[data-facts]').insertAdjacentHTML('beforeend', facts.map((f, i) => li(f, start + i)).join(''));
+        body.querySelector('[data-more]').textContent = '';
+        const wp = await wikipediaSummary(n, article).catch(() => null);
+        if (wp?.extract && this.node === n && this.tab === 'facts') {
+          body.querySelector('[data-wiki]').innerHTML = `<blockquote class="wp"><p>${esc(wp.extract)}</p><a href="${esc(wp.url)}" target="_blank" rel="noopener">Wikipedia · ${esc(wp.title)} ↗</a></blockquote>`;
+        }
+      })
+      .catch(() => { const m = body.querySelector('[data-more]'); if (m) m.textContent = 'Wikidata is unavailable right now.'; });
+  }
+
+
   onClick(e) {
+    const nf = e.target.closest('[data-nf]');
+    if (nf) { this.newsFilter = nf.dataset.nf; this.newsTab(this.el.querySelector('[data-body]'), this.node); return; }
+    const en = e.target.closest('[data-en]');
+    if (en) { this.english = en.checked; this.newsTab(this.el.querySelector('[data-body]'), this.node); return; }
+    const save = e.target.closest('[data-save]');
+    if (save && this.facts) {
+      const f = this.facts[+save.dataset.save];
+      account.update(this.node.key, this.node.name, (p) => p.notes.push({ id: uid(), text: `Fun fact: ${f.text}`, at: Date.now() }));
+      save.textContent = '✓';
+      save.disabled = true;
+      this.updateTabs();
+      this.app.refreshPins();
+      return;
+    }
     const tab = e.target.closest('[data-tab]');
     if (tab) { this.tab = tab.dataset.tab; this.render(); return; }
     const go = e.target.closest('[data-go]');

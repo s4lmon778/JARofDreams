@@ -12,10 +12,14 @@ Live site (once Pages is on): `https://<your-user>.github.io/JARofDreams/`
 | **Core** | Cuts a 90° wedge out of the planet and shows its five layers at their real depths (crust 0–35 km down to the inner core at 5,150–6,371 km). |
 | **Weather** | Live current conditions for ~250 capitals as temperature columns, plus a 6-day forecast in each country's panel. |
 | **Games** | *Food Guesser* (a real dish from TheMealDB — tap its country), *Flag Hunt* (20 s per flag, speed bonus), *Weather Duel* (which capital is warmer right now? keep the streak). |
+| **News** | Every place gets stories from three independent sources: **Local press** (GDELT — live, outlets based in that country, in their own languages, with a translate link), the **News desk** (70 regional and national outlets via RSS, refreshed every 3 hours) and **Wikipedia Current Events**. Filter by source or switch to English only. Open it from the panel's News tab, or the dock's News button for the whole world. |
+| **Facts** | Fun facts for every country, subregion, region and the planet: size twins, density ranks, neighbours, what's on the other side of the Earth, live weather and World Bank ranks, plus Wikidata (highest peak, driving side, anthem, founding) and a Wikipedia intro. Save any fact into the place's jar. |
 | **Jar** | Notes and any number of lists for every region, subregion and country. Saved in the browser as a guest; synced to Firestore when signed in with Google or GitHub. Guest data moves into the account on first sign-in. |
 | **Idle tour** | After 12 s of quiet the globe spins, satellites arc between countries (each landing shows that country's live temperature), and every few seconds a region tears itself down and shows its numbers. Any click, drag, wheel or key hands control back. |
 
-Keys: `Esc` back up a level · `W` weather · `C` core · `G` games · `J` my jar. Deep links work: `#country:JPN`, `#region:Asia`, `#pieces:BRA`.
+The idle tour uses them too: satellite landings show that country's latest headline, and every region teardown shows a fun fact.
+
+Keys: `Esc` back up a level · `W` weather · `C` core · `N` news · `F` facts · `G` games · `J` my jar. Deep links work: `#country:JPN`, `#region:Asia`, `#pieces:BRA`.
 
 ## Data sources (all free, no API keys)
 
@@ -25,6 +29,9 @@ Keys: `Esc` back up a level · `W` weather · `C` core · `G` games · `J` my ja
 - **Weather** — [Open-Meteo](https://open-meteo.com) current conditions and forecasts.
 - **Dishes** — [TheMealDB](https://www.themealdb.com/api.php) public test key. Only cuisines that currently return dishes are used (`src/data/meal-areas.json`).
 - **Flags** — [flagcdn.com](https://flagcdn.com).
+- **Local press** — [GDELT DOC API](https://blog.gdeltproject.org/gdelt-doc-2-0-api-debuts/). One request per 5 s per visitor; the app queues and backs off.
+- **News desk** — the RSS feeds listed in `scripts/feeds.json` (BBC, Al Jazeera, NHK, The Japan Times, Times of India, Africanews, Daily Maverick, Kyiv Independent, MercoPress, ABC Australia, RNZ and ~60 more). `scripts/fetch-news.mjs` collects them into `news/desk.json` during each Pages build; the workflow also runs every 3 hours. Run `npm run news` locally. Headlines link out to the publisher.
+- **Facts** — [Wikidata SPARQL](https://query.wikidata.org) and the [Wikipedia REST API](https://en.wikipedia.org/api/rest_v1/).
 
 REST Countries was the first choice but its free v3 API now needs a key, so it isn't used.
 
@@ -32,6 +39,7 @@ REST Countries was the first choice but its free v3 API now needs a key, so it i
 
 ```bash
 npm install
+npm run news       # optional: build the RSS news desk into public/news/
 npm run dev        # http://localhost:5173/JARofDreams/
 npm run build      # → dist/
 ```
@@ -69,7 +77,10 @@ src/
   globe/cutaway.js   Earth-layer wedge
   ui/                panel, jar, labels, idle tour
   games/             host + Food Guesser, Flag Hunt, Weather Duel
-  services/          World Bank, Open-Meteo, TheMealDB, account (local / Firebase)
+  services/          World Bank, Open-Meteo, TheMealDB, news, facts, account (local / Firebase)
+scripts/
+  feeds.json         the news desk's outlets, tagged by region and country
+  fetch-news.mjs     builds public/news/desk.json (runs in the Pages workflow)
 ```
 
 Built with three.js, d3-geo, three-conic-polygon-geometry, polygon-clipping, Vite and Firebase.

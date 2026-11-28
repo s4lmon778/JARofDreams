@@ -6,6 +6,7 @@
   "description": "A spinning globe you can take apart: regions, lands and pieces, live weather, games and a jar of notes for every place.",
   "scripts": {
     "dev": "vite",
+    "news": "node scripts/fetch-news.mjs",
     "build": "vite build",
     "preview": "vite preview"
   },

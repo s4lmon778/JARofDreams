@@ -1,6 +1,10 @@
-import { compact } from './format.js';
+import { compact, esc } from './format.js';
 import { population } from '../data/geo.js';
 import { describe } from '../services/weather.js';
+import { headlineFor } from '../services/news.js';
+import { computedFacts } from '../services/facts.js';
+
+const clip = (s, n) => (s.length > n ? s.slice(0, n - 1).replace(/\s+\S*$/, '') + '…' : s);
 
 const IDLE_WORLD = 12;   // seconds of quiet before the tour takes over at world level
 const IDLE_DEEP = 60;    // ... when the visitor left the globe torn down
@@ -32,7 +36,7 @@ export class Tour {
 
   canRun() {
     const app = this.app;
-    if (app.mode !== 'explore' || app.modalOpen || app.cutawayOn) return false;
+    if (app.mode !== 'explore' || app.modalOpen || app.cutawayOn || app.panel.node) return false;
     const a = document.activeElement;
     if (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA')) return false;
     return this.quiet > (app.focus.level === 'world' ? IDLE_WORLD : IDLE_DEEP);
@@ -87,7 +91,7 @@ export class Tour {
     app.globe.setFocus({ level: g.kind, node: g, explode: 0.75 }, { dur: 1.6 });
     app.labels.set('tour:group', {
       anchor: (out) => app.globe.anchor(g, out, 0.09),
-      html: `<div class="lbl-body big"><b>${g.name}</b><span>${g.members.length} countries · ${compact(population(g))} people</span></div>`,
+      html: `<div class="lbl-body big"><b>${g.name}</b><span>${g.members.length} countries · ${compact(population(g))} people</span>${this.factLine(g)}</div>`,
       cls: 'callout',
       lead: 38,
     });
@@ -110,12 +114,21 @@ export class Tour {
     app.globe.pulse(c);
     const w = app.weatherFor(c);
     const wx = w && Number.isFinite(w.temp) ? ` · ${Math.round(w.temp)}° ${describe(w.code)[1]}` : '';
+    const h = headlineFor(c);
     app.labels.set('land:' + c.key, {
       anchor: (out) => app.globe.anchor(c, out, 0.03),
-      html: `<div class="lbl-body"><b>${c.name}</b>${wx}</div>`,
+      html: `<div class="lbl-body"><b>${esc(c.name)}</b>${wx}${h ? `<span class="hl">${esc(clip(h.title, 70))} <i>${esc(h.src.name)}</i></span>` : ''}</div>`,
       cls: 'flash',
       lead: 22,
-      ttl: 2600,
+      ttl: h ? 3800 : 2600,
     });
+  }
+
+  /** One fun fact for a torn-down region, measured from the globe. */
+  factLine(g) {
+    const app = this.app;
+    const facts = computedFacts(g, { atlas: app.atlas, weatherFor: (c) => app.weatherFor(c) });
+    const f = facts[(Math.random() * facts.length) | 0];
+    return f ? `<span class="fl">${esc(clip(f.text, 90))}</span>` : '';
   }
 }
