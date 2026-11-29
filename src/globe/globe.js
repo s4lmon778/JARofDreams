@@ -8,7 +8,7 @@ import { Tween, EASE, clock, clamp } from '../util/anim.js';
 import { Satellites } from './satellites.js';
 import { WeatherLayer } from './weatherLayer.js';
 import { Cutaway } from './cutaway.js';
-import { EXAG, terrainUniforms, patchTop, patchSide, patchOcean } from './terrain.js';
+import { EXAG, terrainUniforms, patchTop, patchSide, patchOcean, buildCoverMask } from './terrain.js';
 import { Fleet } from './fleet.js';
 import { sim, subsolar } from '../util/simclock.js';
 
@@ -250,6 +250,7 @@ export class Globe {
     scene.add(this.root);
 
     this.oceanMat = new THREE.MeshStandardMaterial({ color: PALETTE.ocean, roughness: 0.4, metalness: 0 });
+    buildCoverMask(atlas.countries.map((c) => c.feature));
     patchOcean(this.oceanMat);
     this.ocean = new THREE.Mesh(new THREE.SphereGeometry(1, 128, 96), this.oceanMat);
     this.ocean.receiveShadow = true;

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { geoEquirectangular, geoPath } from 'd3-geo';
 
 // Real Earth surface, from NASA imagery (public domain, via three-globe's example set):
 //   earth-color.jpg   Blue Marble with shaded relief and ocean-floor bathymetry
@@ -22,6 +23,7 @@ export const terrainUniforms = {
   uTop: { value: 1.024 },
   uSun: { value: new THREE.Vector3(0, 0, 1) },
   uNightOn: { value: 1 },
+  uCover: { value: null },
 };
 
 function loadImage(url) {
@@ -76,11 +78,58 @@ export async function loadTerrain(base = import.meta.env.BASE_URL) {
   return { elevKm };
 }
 
+/**
+ * A mask of where the map's countries sit (white = under a land block). The sea shader
+ * uses it to put magma, not imagery, in the gaps that open when blocks lift apart.
+ */
+export function buildCoverMask(features) {
+  const w = 2048, h = 1024;
+  const canvas = document.createElement('canvas');
+  canvas.width = w; canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, w, h);
+  const proj = geoEquirectangular().scale(w / (2 * Math.PI)).translate([w / 2, h / 2]).precision(0.2);
+  const path = geoPath(proj, ctx);
+  ctx.fillStyle = '#fff';
+  ctx.strokeStyle = '#fff';
+  ctx.lineWidth = 1.5;
+  for (const f of features) {
+    ctx.beginPath();
+    path(f);
+    ctx.fill();
+    ctx.stroke();
+  }
+  const t = new THREE.CanvasTexture(canvas);
+  t.wrapS = THREE.RepeatWrapping;
+  terrainUniforms.uCover.value = t;
+  return t;
+}
+
 // ------------------------------------------------------------------ shaders
 const COMMON = /* glsl */ `
   uniform sampler2D uColor; uniform sampler2D uTerrain; uniform sampler2D uNightTex;
   uniform float uTime; uniform float uBump; uniform float uExag; uniform float uTop; uniform float uDim;
-  uniform vec3 uSun; uniform float uNightOn;
+  uniform vec3 uSun; uniform float uNightOn; uniform sampler2D uCover;
+
+  float jhash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+  float jnoise(vec3 x) {
+    vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(mix(jhash(i), jhash(i + vec3(1, 0, 0)), f.x), mix(jhash(i + vec3(0, 1, 0)), jhash(i + vec3(1, 1, 0)), f.x), f.y),
+               mix(mix(jhash(i + vec3(0, 0, 1)), jhash(i + vec3(1, 0, 1)), f.x), mix(jhash(i + vec3(0, 1, 1)), jhash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+  }
+  // Molten bed under the land: cooled basalt crust split by glowing lava veins that slowly drift.
+  // Returns vec4(crust colour, glow 0..1).
+  vec4 jarMagma(vec3 p, float t) {
+    vec3 q = normalize(p) * 52.0;
+    float n1 = jnoise(q + vec3(0.0, t * 0.04, 0.0));
+    float n2 = jnoise(q * 2.3 - vec3(t * 0.06, 0.0, t * 0.03));
+    float ridge = 1.0 - abs((n1 * 0.68 + n2 * 0.32) * 2.0 - 1.0);
+    float vein = pow(ridge, 11.0);
+    float pulse = 0.82 + 0.18 * sin(t * 1.4 + n1 * 9.0);
+    vec3 crust = mix(vec3(0.07, 0.05, 0.045), vec3(0.28, 0.07, 0.02), pow(ridge, 4.0));
+    return vec4(crust, clamp(vein * pulse * 1.4, 0.0, 1.0));
+  }
   varying vec3 vObj; varying vec3 vEastV; varying vec3 vNorthV;
 
   vec2 jarUV(vec3 p) {
@@ -165,7 +214,7 @@ function patch(material, key, edit) {
 
 /** Land tops: biome palette from the imagery, relief-lit from elevation, dark with city lights at night. */
 export function patchTop(material) {
-  patch(material, 'jar-top-2', (shader) => {
+  patch(material, 'jar-top-3', (shader) => {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <color_fragment>', `#include <color_fragment>
         vec2 juv = jarUV(vObj);
@@ -181,7 +230,7 @@ export function patchTop(material) {
 
 /** Cut walls: a turf edge, then soil, then banded rock, measured down from the real surface height. */
 export function patchSide(material) {
-  patch(material, 'jar-side-2', (shader) => {
+  patch(material, 'jar-side-3', (shader) => {
     shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
       vec2 juv = jarUV(vObj);
       float jel = texture2D(uTerrain, juv).r;
@@ -194,13 +243,16 @@ export function patchSide(material) {
       vec3 deep = vec3(0.36, 0.32, 0.30);
       vec3 strata = jd < 0.0035 ? turf : jd < 0.016 ? soil : jd < 0.04 ? rock : deep;
       strata = mix(strata, vec3(jarLuma(strata)) * 0.8 + 0.18, uDim * 0.8);
-      diffuseColor.rgb *= jarShadeNight(strata, jarNight(vObj) * 0.8, vObj);`);
+      diffuseColor.rgb *= jarShadeNight(strata, jarNight(vObj) * 0.8, vObj);
+      float jheat = smoothstep(0.042, 0.06, jd) * (1.0 - uDim * 0.7);`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        totalEmissiveRadiance += vec3(1.0, 0.33, 0.05) * jheat * (0.55 + 0.25 * sin(uTime * 1.3 + length(vObj) * 400.0));`);
   });
 }
 
 /** Sea: three depth bands read from the bathymetry, islands in the land palette, swell and night. */
 export function patchOcean(material) {
-  patch(material, 'jar-ocean-2', (shader) => {
+  patch(material, 'jar-ocean-3', (shader) => {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <color_fragment>', `#include <color_fragment>
         vec2 juv = jarUV(vObj);
@@ -210,9 +262,13 @@ export function patchOcean(material) {
         vec3 sea = jarSea(dot(jraw, vec3(0.2, 0.3, 0.5)));
         vec3 isle = jarBiome(jraw, jter.r);
         float jnight = jarNight(vObj);
-        diffuseColor.rgb *= jarShadeNight(mix(isle, sea, jwater), jnight, vObj);`)
+        float jcover = texture2D(uCover, juv).r;
+        vec4 jmag = jarMagma(vObj, uTime);
+        jwater *= 1.0 - jcover;
+        vec3 surface = jarShadeNight(mix(isle, sea, jwater), jnight, vObj);
+        diffuseColor.rgb *= mix(surface, jmag.rgb, jcover);`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-        roughnessFactor = mix(mix(0.85, 0.42, jwater), 1.0, jnight);`)
+        roughnessFactor = mix(mix(mix(0.85, 0.42, jwater), 1.0, jnight), 0.95, jcover);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         {
           // Two crossing swells at unrelated scales, so no grid pattern shows up close.
@@ -223,6 +279,7 @@ export function patchOcean(material) {
             sin(q.z * 1.91 - q.x * 0.43 - t * 0.8) + 0.6 * sin(q.y * 2.83 + q.z * 2.2 + t * 1.1));
           normal = normalize(normal + (w.x * vEastV + w.y * vNorthV) * 0.012 * jwater * (1.0 - jnight));
         }`)
-      .replace('#include <emissivemap_fragment>', LIGHTS.replace('(1.0 - uDim * 0.8)', '(1.0 - jwater)'));
+      .replace('#include <emissivemap_fragment>', LIGHTS.replace('(1.0 - uDim * 0.8)', '(1.0 - jwater) * (1.0 - jcover)') + `
+        totalEmissiveRadiance += vec3(1.0, 0.3, 0.04) * jmag.a * 1.6 * jcover + vec3(0.35, 0.06, 0.01) * jcover * 0.25;`);
   });
 }
