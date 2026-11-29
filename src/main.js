@@ -19,6 +19,7 @@ import { loadIndicators } from './services/worldbank.js';
 import { loadGlobalWeather, describe } from './services/weather.js';
 import { loadDesk } from './services/news.js';
 import { loadSatellites } from './services/sats.js';
+import { nextLevel, childrenOf, unitPath, getUnit, levelLabel, unitLabel, adminLevels } from './services/admin.js';
 import { terrainUniforms } from './globe/terrain.js';
 import { Stats } from './ui/stats.js';
 import { SatCard } from './ui/satcard.js';
@@ -128,8 +129,56 @@ class App {
   }
 
   goKey(key) {
+    if (key.startsWith('unit:')) { const u = getUnit(key); if (u) this.selectUnit(u); return; }
+    if (key.startsWith('parts:')) { const n = this.atlas.byKey.get(key.slice(6)) || getUnit(key.slice(6)); if (n) this.breakDown(n); return; }
     const n = this.atlas.byKey.get(key);
     if (n) this.go(n);
+  }
+
+  // ------------------------------------------------------------ official subdivisions
+  /** Splits a country or unit into its official parts at the next level (states, counties...). */
+  async breakDown(X) {
+    const country = X.kind === 'country' ? X : X.country;
+    if (this.busy) return;
+    this.busy = true;
+    document.body.classList.add('busy');
+    try {
+      const level = await nextLevel(X);
+      if (!level) {
+        if (X.kind === 'country') {
+          this.toast(`No official subdivisions published for ${X.name}; cutting it into grid pieces instead.`);
+          this.go(X, 'pieces');
+        } else this.toast(`${X.name} is as fine as ${country.name}'s official divisions go.`);
+        return;
+      }
+      if (!X.children) this.toast(`Loading ${level.count.toLocaleString('en-US')} ${levelLabel(level)} of ${country.name} from geoBoundaries…`);
+      const kids = await childrenOf(X);
+      if (!kids.length) { this.toast(`No ${levelLabel(level)} found inside ${X.name}.`); return; }
+      this.showAdmin(X, 'parts');
+    } catch (err) {
+      console.error(err);
+      this.toast('Could not load official boundaries right now (' + err.message + ').');
+    } finally {
+      this.busy = false;
+      document.body.classList.remove('busy');
+    }
+  }
+
+  selectUnit(u) { if (u) this.showAdmin(u, 'unit'); }
+
+  showAdmin(X, mode, { fly = true } = {}) {
+    if (this.cutawayOn) this.setCutaway(false);
+    const country = X.kind === 'country' ? X : X.country;
+    const path = X.kind === 'unit' ? unitPath(X) : [];
+    this.focus = { level: mode, node: X, explode: this.explode };
+    const nodes = mode === 'parts' ? [country, ...path] : [country, ...path.slice(0, -1)];
+    this.globe.setInset(...this.panelInset());
+    this.panel.show(X, mode);
+    this.globe.setFocus({ level: 'admin', node: X, country, explode: this.explode }, { fly });
+    this.globe.setAdmin({ country, nodes, mode, focus: X, explode: this.explode });
+    this.renderCrumbs();
+    this.focusLabels();
+    history.replaceState(null, '', location.pathname + location.search + '#' + country.key);
   }
 
   nodeFromHash() {
@@ -147,6 +196,8 @@ class App {
     const f = this.focus;
     if (f.level === 'world') return;
     if (f.level === 'pieces') return this.go(f.node, 'country');
+    if (f.level === 'unit') return this.showAdmin(f.node.parent, 'parts');
+    if (f.level === 'parts') return f.node.kind === 'country' ? this.go(f.node, 'country') : this.selectUnit(f.node);
     const path = pathOf(this.atlas, f.node);
     let i = path.length - 2;
     while (i > 0 && size(path[i]) === size(path[i + 1])) i--;
@@ -158,8 +209,9 @@ class App {
     const f = this.focus;
     const depth = { world: 0, region: 1, subregion: 2, country: 3, pieces: 4 }[f.level];
     const path = pathOf(this.atlas, c);
+    if (f.level === 'parts' || f.level === 'unit') return this.go(c);
     if (depth >= 3) {
-      if (c === f.node) return this.go(c, f.level === 'country' ? 'pieces' : 'country');
+      if (c === f.node) return f.level === 'country' ? this.breakDown(c) : this.go(c, 'country');
       return this.go(c);
     }
     const inside = depth === 0 || path[depth] === f.node;
@@ -184,8 +236,14 @@ class App {
         if (c && this.mode === 'explore') this.go(c);
         return;
       }
-      if (this.mode === 'game') this.games.onCountry(hit.country);
-      else this.drill(hit.country);
+      if (this.mode === 'game') { this.games.onCountry(hit.country); return; }
+      if (hit.kind === 'unit') {
+        const f = this.focus;
+        if (f.level === 'unit' && f.node === hit.unit) this.breakDown(hit.unit);
+        else this.selectUnit(hit.unit);
+        return;
+      }
+      this.drill(hit.country);
     });
     this.globe.on('hover', (hit, pos) => {
       if (!hit || !pos || hit.kind === 'ocean') { tip.classList.remove('on'); return; }
@@ -197,6 +255,8 @@ class App {
         const e = hit.entry;
         if (this.mode === 'game') { tip.classList.remove('on'); return; }
         html = `<b>${esc(e.name)}</b> <span class="muted">${esc(e.place)}</span><br>${deg(e.temp)} ${describe(e.code)[1]} ${esc(describe(e.code)[0])} · ${Math.round(e.wind ?? 0)} km/h`;
+      } else if (hit.kind === 'unit') {
+        html = `<b>${esc(hit.unit.name)}</b> <span class="muted">${esc(unitLabel(hit.unit.level))}</span>`;
       } else {
         const c = hit.country;
         const w = this.mode === 'explore' ? this.weatherFor(c) : null;
@@ -223,11 +283,28 @@ class App {
           onClick: () => this.mode === 'explore' && this.drill(c),
         });
       }
+    } else if (level === 'parts') {
+      const kids = (node.children || []).slice().sort((a, b) => b.area - a.area).slice(0, 40);
+      for (const u of kids) {
+        L.set('focus:' + u.key, {
+          anchor: (out) => g.anchor(u, out, 0.002),
+          html: `<div class="lbl-body tag">${esc(u.name)}</div>`,
+          cls: 'tagged',
+          onClick: () => this.selectUnit(u),
+        });
+      }
+    } else if (level === 'unit') {
+      L.set('focus:callout', {
+        anchor: (out) => g.anchor(node, out, 0.004),
+        html: `<div class="lbl-body big"><b>${esc(node.name)}</b><span>${esc(unitLabel(node.level))} · tap again to break it down</span></div>`,
+        cls: 'callout',
+        lead: 40,
+      });
     } else if (level === 'country' || level === 'pieces') {
       const tiles = level === 'pieces' ? g.views.get(node.key).ensureTiles().length : 0;
       L.set('focus:callout', {
         anchor: (out) => g.anchor(node, out, 0.02),
-        html: `<div class="lbl-body big"><b>${esc(node.name)}</b><span>${level === 'pieces' ? `${tiles} pieces` : node.lands.length > 1 ? `${node.lands.length} lands pulled apart` : 'tap again to break into pieces'}</span></div>`,
+        html: `<div class="lbl-body big"><b>${esc(node.name)}</b><span>${level === 'pieces' ? `${tiles} grid pieces` : 'tap again for its official divisions'}</span></div>`,
         cls: 'callout',
         lead: 46,
       });
@@ -238,14 +315,14 @@ class App {
     const L = this.labels;
     const keep = new Set();
     for (const [key] of account.places()) {
-      const node = this.atlas.byKey.get(key);
+      const node = this.atlas.byKey.get(key) || getUnit(key);
       if (!node || node.kind === 'world') continue;
       keep.add('pin:' + key);
       L.set('pin:' + key, {
         anchor: (out) => this.globe.anchor(node, out, 0.006),
         html: `<div class="pin" title="Your jar for ${esc(node.name)}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 2h6v2H5zM4 5h8l1 2v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7z"/></svg>${jarCount(key)}</div>`,
         cls: 'pinned',
-        onClick: () => { this.panel.tab = 'jar'; this.go(node); },
+        onClick: () => { this.panel.tab = 'jar'; if (node.kind === 'unit') this.selectUnit(node); else this.go(node); },
       });
     }
     for (const id of [...L.items.keys()]) if (id.startsWith('pin:') && !keep.has(id)) L.remove(id);
@@ -257,7 +334,8 @@ class App {
     slider.addEventListener('input', () => {
       this.explode = slider.value / 100;
       $('#explodeVal').textContent = slider.value + '%';
-      if (this.focus.level !== 'world') {
+      if (this.focus.level === 'parts' || this.focus.level === 'unit') this.showAdmin(this.focus.node, this.focus.level, { fly: false });
+      else if (this.focus.level !== 'world') {
         this.focus.explode = this.explode;
         this.globe.setFocus(this.focus, { fly: false });
       }
@@ -280,6 +358,8 @@ class App {
       if (this.mode === 'game') return;
       const key = b.dataset.key;
       if (key.startsWith('pieces:')) return;
+      const f = this.focus;
+      if ((f.level === 'parts' || f.level === 'unit') && this.atlas.byKey.get(key)?.kind === 'country') return this.go(this.atlas.byKey.get(key), 'country');
       this.goKey(key);
     });
   }
@@ -420,7 +500,7 @@ class App {
   }
 
   openJar() {
-    const places = account.places().map(([key, p]) => [key, p, this.atlas.byKey.get(key)]).filter(([, , n]) => n);
+    const places = account.places().map(([key, p]) => [key, p, this.atlas.byKey.get(key) || getUnit(key) || (key.startsWith('unit:') ? { kind: 'unit', name: p.name, key } : null)]).filter(([, , n]) => n);
     places.sort((a, b) => (b[1].updatedAt || 0) - (a[1].updatedAt || 0));
     const where = account.mode === 'cloud' ? `Synced to ${esc(account.user.name)}'s account` : 'Saved in this browser';
     this.modal(`
@@ -497,6 +577,14 @@ class App {
   // ------------------------------------------------------------ chrome
   renderCrumbs() {
     const { level, node } = this.focus;
+    if (this.mode !== 'game' && (level === 'parts' || level === 'unit')) {
+      const country = node.kind === 'country' ? node : node.country;
+      const path = [...pathOf(this.atlas, country), ...(node.kind === 'unit' ? unitPath(node) : [])];
+      const parts = path.map((n, i) => `<button class="crumb ${i === path.length - 1 && level === 'unit' ? 'here' : ''}" data-key="${esc(n.key)}">${esc(n.kind === 'world' ? 'World' : n.name)}</button>`);
+      if (level === 'parts') parts.push(`<button class="crumb here" data-key="parts:${esc(node.key)}">${esc(levelLabel(node.childLevel))}</button>`);
+      $('#crumbs').innerHTML = parts.join('<span class="sep">/</span>');
+      return;
+    }
     const path = this.mode === 'game' ? [this.atlas.world] : pathOf(this.atlas, node);
     const parts = path.map((n, i) => `<button class="crumb ${i === path.length - 1 && level !== 'pieces' ? 'here' : ''}" data-key="${esc(n.key)}">${esc(n.kind === 'world' ? 'World' : n.name)}</button>`);
     if (level === 'pieces') parts.push(`<button class="crumb here" data-key="pieces:${esc(node.id)}">Pieces</button>`);
@@ -564,7 +652,7 @@ class App {
 loadTerrain()
   .catch((err) => {
     console.error(err);
-    return { elevKm: () => 0 };
+    return { elevKm: () => 0, waterAt: () => true };
   })
   .then((terrain) => {
     const app = new App(terrain);

@@ -6,6 +6,7 @@ import { esc, compact, km2, money, deg, flagUrl, timeAgo } from './format.js';
 import { deskFor, gdeltFor, wikiFor, loadDesk, deskInfo } from '../services/news.js';
 import { computedFacts, wikidataFacts, wikipediaSummary } from '../services/facts.js';
 import { account, uid } from '../services/account.js';
+import { nextLevel, levelLabel, unitLabel } from '../services/admin.js';
 
 const TABS = [['overview', 'Overview'], ['weather', 'Weather'], ['news', 'News'], ['facts', 'Facts'], ['jar', 'Jar']];
 const NEWS_KIND = { gdelt: 'Local press', desk: 'News desk', wiki: 'Wikipedia' };
@@ -52,7 +53,10 @@ export class Panel {
   render() {
     const n = this.node;
     const level = this.level;
-    const kicker = n.kind === 'country'
+    const kicker = n.kind === 'unit'
+      ? `${esc(unitLabel(n.level))} · ${esc(n.parent.name)}`
+      : n.kind === 'country' && level === 'parts' ? `Country · ${esc(levelLabel(n.childLevel))}`
+      : n.kind === 'country'
       ? `${KIND[level]} · ${esc(n.subregion)}`
       : n.kind === 'subregion' ? `Subregion · ${esc(n.parent.name)}` : KIND[n.kind];
     const flag = n.kind === 'country' && n.meta.cca2 ? `<img class="flag" src="${flagUrl(n.meta.cca2, 80)}" alt="" width="40" height="27" loading="lazy" />` : '';
@@ -86,8 +90,54 @@ export class Panel {
     return `<div class="ro"><div class="ro-l">${label}</div><div class="ro-v">${value}</div>${note ? `<div class="ro-n">${note}</div>` : ''}</div>`;
   }
 
+  /** Official children of a country or unit, biggest first, with their share of the parent. */
+  partsList(n) {
+    const kids = (n.children || []).slice().sort((a, b) => b.area - a.area);
+    const max = kids[0]?.area || 1;
+    const lvl = n.childLevel;
+    return `
+      <h4>${kids.length} ${esc(levelLabel(lvl))} <span class="muted">official · tap one to select</span></h4>
+      <div class="rows">${kids.map((u) => `
+        <button class="row" data-go="${esc(u.key)}">
+          <span class="row-n">${esc(u.name)}</span>
+          <span class="bar-t"><i style="width:${((u.area / max) * 100).toFixed(1)}%"></i></span>
+          <span class="row-v">${km2(u.area)}</span>
+        </button>`).join('')}</div>
+      <p class="src">Boundaries: <a href="https://www.geoboundaries.org" target="_blank" rel="noopener">geoBoundaries</a>${lvl?.source ? ` · ${esc(lvl.source)}` : ''}${lvl?.year ? ` · ${esc(lvl.year)}` : ''} (CC BY 4.0)</p>`;
+  }
+
+  unitOverview(u, level) {
+    const sibs = u.parent.children || [];
+    const rank = sibs.slice().sort((a, b) => b.area - a.area).indexOf(u) + 1;
+    const countryArea = u.country.meta.area || u.country.area;
+    const parentArea = u.parent.kind === 'country' ? countryArea : u.parent.area;
+    const lines = [`<div class="grid">
+      ${this.readout('Type', esc(unitLabel(u.level)), `official level ${u.adm}`)}
+      ${this.readout('Area', km2(u.area), rank ? `${rank === 1 ? 'largest' : '#' + rank + ' of ' + sibs.length} in ${esc(u.parent.name)}` : '')}
+      ${this.readout('Share of ' + esc(u.parent.kind === 'country' ? 'country' : u.parent.name), ((u.area / parentArea) * 100).toFixed(u.area / parentArea < 0.01 ? 2 : 1) + '%')}
+      ${this.readout('Centre', `${Math.abs(u.centroid[1]).toFixed(2)}°${u.centroid[1] >= 0 ? 'N' : 'S'}`, `${Math.abs(u.centroid[0]).toFixed(2)}°${u.centroid[0] >= 0 ? 'E' : 'W'}${u.iso ? ' · ' + esc(u.iso) : ''}`)}
+    </div>`];
+    if (level === 'parts') lines.push(this.partsList(u));
+    lines.push(`<div class="actions">
+      ${level === 'parts' ? '' : `<button class="btn accent" data-act="break" data-break>Break it down</button>`}
+      <button class="btn ghost" data-act="up">Up to ${esc(u.parent.name)}</button>
+    </div>`);
+    // Name the next level on the button once we know it (states → counties → ...).
+    if (level !== 'parts') nextLevel(u).then((l) => {
+      const b = this.el.querySelector('[data-break]');
+      if (!b || this.node !== u) return;
+      if (l) b.textContent = 'Break into ' + levelLabel(l);
+      else { b.textContent = 'No finer official divisions'; b.disabled = true; }
+    });
+    return lines.join('');
+  }
+
   overview(n, level) {
     const app = this.app;
+    if (n.kind === 'unit') return this.unitOverview(n, level);
+    if (n.kind === 'country' && level === 'parts') {
+      return `${this.partsList(n)}<div class="actions"><button class="btn" data-act="assemble">Reassemble</button><button class="btn ghost" data-act="up">Back to ${esc(n.name)}</button></div>`;
+    }
     if (n.kind === 'country') {
       const m = n.meta;
       const L = n.live || {};
@@ -121,10 +171,14 @@ export class Panel {
           <span class="bar-t"><i style="width:${Math.max(2, (l.area / n.area) * 100).toFixed(1)}%"></i></span>
           <span class="bar-v">${((l.area / n.area) * 100).toFixed(l.area / n.area < 0.01 ? 2 : 1)}%</span></div>`).join('')}</div>`);
       }
+      if (level !== 'pieces') nextLevel(n).then((l) => {
+        const b = this.el.querySelector('[data-break]');
+        if (b && this.node === n) b.textContent = l ? 'Break into ' + levelLabel(l) : 'Break into grid pieces';
+      });
       lines.push(`<div class="actions">
         ${level === 'pieces'
           ? `<button class="btn" data-act="assemble">Reassemble</button>`
-          : `<button class="btn accent" data-act="pieces">Break into pieces</button>`}
+          : `<button class="btn accent" data-act="break" data-break>Break into official divisions</button>`}
         <button class="btn ghost" data-act="up">Up to ${esc(n.subregion)}</button>
       </div>`);
       return lines.join('');
@@ -156,7 +210,7 @@ export class Panel {
 
   async weather(body, n) {
     const app = this.app;
-    if (n.kind !== 'country') {
+    if (n.kind !== 'country' && n.kind !== 'unit') {
       const list = n.members.map((c) => [c, app.weatherFor(c)]).filter(([, w]) => w && Number.isFinite(w.temp)).sort((a, b) => b[1].temp - a[1].temp);
       if (!list.length) { body.innerHTML = `<p class="muted">${app.weatherError ? 'Weather could not be loaded.' : 'Loading live weather…'}</p>`; return; }
       body.innerHTML = `
@@ -168,8 +222,10 @@ export class Panel {
           </button>`).join('')}</div>`;
       return;
     }
-    const ll = n.meta.capLatLng || n.meta.latlng || [n.centroid[1], n.centroid[0]];
-    body.innerHTML = `<p class="muted">Loading forecast for ${esc(n.meta.capital || n.name)}…</p>`;
+    const isUnit = n.kind === 'unit';
+    const ll = isUnit ? [n.centroid[1], n.centroid[0]] : n.meta.capLatLng || n.meta.latlng || [n.centroid[1], n.centroid[0]];
+    const where = isUnit ? n.name : n.meta.capital || n.name;
+    body.innerHTML = `<p class="muted">Loading forecast for ${esc(where)}…</p>`;
     try {
       const f = await loadForecast(ll[0], ll[1]);
       if (this.node !== n || this.tab !== 'weather') return;
@@ -183,7 +239,7 @@ export class Panel {
       body.innerHTML = `
         <div class="wx-now">
           <div class="wx-icon">${icon}</div>
-          <div><div class="wx-temp">${deg(c.temperature_2m)}</div><div class="wx-label">${esc(label)} in ${esc(n.meta.capital || n.name)}</div></div>
+          <div><div class="wx-temp">${deg(c.temperature_2m)}</div><div class="wx-label">${esc(label)} in ${esc(where)}${isUnit ? ' (centre)' : ''}</div></div>
         </div>
         <div class="grid">
           ${this.readout('Feels like', deg(c.apparent_temperature))}
@@ -326,6 +382,7 @@ export class Panel {
     if (act === 'close') this.app.go(this.app.atlas.world);
     else if (act === 'up') this.app.up();
     else if (act === 'pieces') this.app.go(this.node, 'pieces');
-    else if (act === 'assemble') this.app.go(this.node, 'country');
+    else if (act === 'break') this.app.breakDown(this.node);
+    else if (act === 'assemble') this.app.go(this.node.kind === 'unit' ? this.node.country : this.node, 'country');
   }
 }

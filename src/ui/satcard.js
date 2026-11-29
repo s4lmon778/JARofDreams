@@ -63,6 +63,7 @@ export class SatCard {
       <div class="g-actions">
         <button class="btn ${riding ? '' : 'accent'}" data-sa="ride">${riding ? 'Stop riding' : 'Ride along'}</button>
       </div>
+      ${riding ? `<div class="sc-cam"><div class="sc-cam-img"><img data-cam alt="Real satellite camera view of the ground ahead" /><i class="sc-cross"></i></div><span class="kicker" data-camlabel>Fetching real camera imagery…</span></div>` : ''}
       <div class="sc-warp"><span class="kicker">Time</span>${[1, 60, 600].map((w) => `<button class="chip ${sim.warp === w ? 'on' : ''}" data-sa="warp${w}">${w === 1 ? 'Live' : w + '×'}</button>`).join('')}</div>
       <p class="src">Orbit from ${esc(data?.source || 'CelesTrak')} elements${data?.updated ? `, ${timeAgo(Date.parse(data.updated))}` : ''} · SGP4 via satellite.js</p>`;
     this.update();
@@ -78,5 +79,12 @@ export class SatCard {
     $('alt').textContent = Math.round(p.alt).toLocaleString('en-US') + ' km';
     $('speed').textContent = Math.round(p.speed * 3600).toLocaleString('en-US') + ' km/h';
     $('ll').textContent = `${Math.abs(p.lat).toFixed(2)}°${p.lat >= 0 ? 'N' : 'S'} ${Math.abs(p.lng).toFixed(2)}°${p.lng >= 0 ? 'E' : 'W'}`;
+    const cam = this.app.globe.groundcam.current;
+    const img = $('cam');
+    if (img && cam && img.dataset.src !== cam.url) {
+      img.src = cam.url;
+      img.dataset.src = cam.url;
+      $('camlabel').textContent = `Real imagery · ${cam.label} · ${cam.date} · NASA GIBS`;
+    }
   }
 }

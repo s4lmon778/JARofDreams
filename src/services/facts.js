@@ -34,6 +34,7 @@ function rank(list, value, self) {
 /** Facts measured from the globe itself — instant, no network. */
 export function computedFacts(node, { atlas, weatherFor }) {
   const out = [];
+  if (node.kind === 'unit') return unitFacts(node, atlas);
   const all = atlas.countries;
   const worldArea = atlas.world.area;
   const temps = all.map((c) => weatherFor(c)?.temp).filter(Number.isFinite);
@@ -154,7 +155,29 @@ const yearOf = (iso) => {
   return m[1] ? `${y} BC` : String(y);
 };
 
+/** Facts for an official unit, measured from its boundary. */
+function unitFacts(u, atlas) {
+  const out = [];
+  const sibs = u.parent.children || [];
+  const countryArea = u.country.meta.area || u.country.area;
+  const twin = atlas.allMeta.filter((x) => x.area > 0).reduce((b, x) => (Math.abs(Math.log(x.area / u.area)) < Math.abs(Math.log(b.area / u.area)) ? x : b));
+  out.push(fact('⚖', `About the size of <b>${esc(twin.name)}</b> — ${km2(u.area)} vs ${km2(twin.area)}.`, 'computed'));
+  out.push(fact('🧩', `<b>${((u.area / countryArea) * 100).toFixed(u.area / countryArea < 0.01 ? 2 : 1)}%</b> of ${esc(u.country.name)}'s area.`, 'computed'));
+  if (sibs.length > 1) {
+    const r = sibs.slice().sort((a, b) => b.area - a.area).indexOf(u) + 1;
+    out.push(fact('📏', r === 1 ? `The largest of ${esc(u.parent.name)}'s ${sibs.length} ${esc(u.level.canonical?.toLowerCase() || 'divisions')}.` : `The ${ord(r)} largest of ${sibs.length} in ${esc(u.parent.name)}.`, 'computed'));
+  }
+  if (u.lands.length > 1) out.push(fact('🏝', `Made of <b>${u.lands.length}</b> separate pieces of land.`, 'computed'));
+  const [lng, lat] = u.centroid;
+  const anti = [lng > 0 ? lng - 180 : lng + 180, -lat];
+  const other = atlas.countries.find((x) => geoContains(x.feature, anti));
+  out.push(fact('🕳', `Tunnel straight down from the middle of ${esc(u.name)} and you'd come out in <b>${esc(other ? other.name : 'the ' + oceanAt(anti[1], anti[0]))}</b>.`, 'computed'));
+  out.push(fact('🧭', `Its centre sits <b>${km(Math.abs(lat) * 111.2)}</b> ${lat >= 0 ? 'north' : 'south'} of the Equator.`, 'computed'));
+  return out;
+}
+
 export async function wikidataFacts(node, atlas) {
+  if (node.kind === 'unit') return { facts: [], article: null };
   const key = 'jar.wd.v1.' + node.key;
   let data = cacheGet(key);
   if (!data) {
@@ -200,7 +223,15 @@ export async function wikidataFacts(node, atlas) {
 }
 
 export async function wikipediaSummary(node, article) {
-  const title = article ? decodeURIComponent(article.split('/wiki/')[1] || '') : node.kind === 'world' ? 'Earth' : node.name;
+  let title = article ? decodeURIComponent(article.split('/wiki/')[1] || '') : node.kind === 'world' ? 'Earth' : node.name;
+  if (node.kind === 'unit') {
+    // Unit names repeat across countries (there are 30 Washington Counties), so search with the country.
+    const q = `${node.name} ${node.parent.kind === 'unit' ? node.parent.name + ' ' : ''}${node.country.name}`;
+    const r = await fetch(`https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(q)}&srlimit=1&format=json&origin=*`).then((x) => x.json()).catch(() => null);
+    const hit = r?.query?.search?.[0];
+    if (!hit) return null;
+    title = hit.title;
+  }
   const key = 'jar.wp.v2.' + title;
   let data = cacheGet(key);
   if (!data) {

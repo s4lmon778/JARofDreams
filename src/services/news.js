@@ -80,9 +80,21 @@ export function loadDesk() {
 }
 export const deskInfo = () => desk && { updated: desk.updated, outlets: desk.sources.filter((s) => s.ok).length };
 
+/** A regex for an official unit (a state, a county...) by its name. */
+export function unitRegex(u) {
+  const name = u.name.replace(/\s+(County|Province|Region|District|State|Prefecture|Department|Oblast)$/i, '');
+  return new RegExp(`(?:^|[^\\p{L}])${RE_ESC(name)}(?![\\p{L}])`, 'iu');
+}
+
 /** Desk stories about a place: its own outlets, its region's outlets that mention it, and anyone else who does. */
 export function deskFor(node, atlas) {
   if (!desk) return [];
+  if (node.kind === 'unit') {
+    const re = unitRegex(node);
+    return desk.items
+      .filter((i) => re.test(i.title + ' ' + i.summary))
+      .map((i) => ({ kind: 'desk', title: i.title, link: i.link, summary: i.summary, t: i.t, source: i.src.name, where: i.src.country || i.src.region }));
+  }
   const members = membersOf(node, atlas);
   const ids = new Set(members.map((c) => c.id));
   const regions = new Set(members.map((c) => c.region));
@@ -159,11 +171,16 @@ const gdeltTime = (s) => {
 
 /** Live local press for a place: outlets based there, newest first. */
 export async function gdeltFor(node, atlas, { english = false } = {}) {
+  if (node.kind === 'unit') return gdeltQuery(`"${node.name.replace(/"/g, '')}" sourcecountry:${gdeltName(node.country)}${english ? ' sourcelang:english' : ''}`);
   const pop = (c) => c.live?.pop ?? c.meta.population ?? 0;
   const members = membersOf(node, atlas).slice().sort((a, b) => pop(b) - pop(a)).slice(0, node.kind === 'country' ? 1 : 7);
   const terms = members.map((c) => 'sourcecountry:' + gdeltName(c));
   let query = terms.length > 1 ? `(${terms.join(' OR ')})` : terms[0];
   if (english) query += ' sourcelang:english';
+  return gdeltQuery(query);
+}
+
+async function gdeltQuery(query) {
   const key = 'jar.gdelt.' + query;
   const hit = cached(key);
   if (hit) return hit;
@@ -223,6 +240,7 @@ export async function wikiFor(node, atlas) {
   const days = [0, 1, 2].map((d) => new Date(Date.now() - d * 864e5));
   const all = (await Promise.all(days.map((d) => currentEventsDay(d).catch(() => [])))).flat();
   if (node.kind === 'world') return all;
+  if (node.kind === 'unit') { const re = unitRegex(node); return all.filter((e) => re.test(e.title + ' ' + e.topic)); }
   const members = membersOf(node, atlas);
   const res = members.map(countryRegex);
   return all.filter((e) => res.some((r) => r.test(e.title + ' ' + e.topic)));

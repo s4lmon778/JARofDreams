@@ -10,6 +10,8 @@ import { WeatherLayer } from './weatherLayer.js';
 import { Cutaway } from './cutaway.js';
 import { EXAG, terrainUniforms, patchTop, patchSide, patchOcean, buildCoverMask } from './terrain.js';
 import { Fleet } from './fleet.js';
+import { UnitLayer } from './units.js';
+import { GroundCam } from './groundcam.js';
 import { sim, subsolar } from '../util/simclock.js';
 
 // With real imagery on the land, these are tint multipliers: white shows the Earth as it is.
@@ -221,8 +223,8 @@ export class Globe {
 
     // Strong key light from the upper left with soft shadows, low fill: land blocks
     // cast onto the sea and lifted pieces cast onto the globe, so depth reads at a glance.
-    scene.add(new THREE.HemisphereLight(0xffffff, 0x8a9a8c, 0.95));
-    const key = new THREE.DirectionalLight(0xffffff, 3.3);
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x8a9a8c, 0.8));
+    const key = new THREE.DirectionalLight(0xffffff, 2.5);
     key.position.set(-2.4, 2.8, 2.2);
     key.castShadow = true;
     key.shadow.mapSize.set(2048, 2048);
@@ -240,7 +242,7 @@ export class Globe {
     controls.enableDamping = true;
     controls.dampingFactor = 0.08;
     controls.enablePan = false;
-    controls.minDistance = 1.3;
+    controls.minDistance = 1.08;
     controls.maxDistance = 7;
     controls.zoomSpeed = 0.7;
     controls.autoRotateSpeed = 0.45;
@@ -252,7 +254,8 @@ export class Globe {
     this.oceanMat = new THREE.MeshStandardMaterial({ color: PALETTE.ocean, roughness: 0.4, metalness: 0 });
     buildCoverMask(atlas.countries.map((c) => c.feature));
     patchOcean(this.oceanMat);
-    this.ocean = new THREE.Mesh(new THREE.SphereGeometry(1, 128, 96), this.oceanMat);
+    // A faceted icosphere: each triangle of sea is one flat colour (the low-poly look).
+    this.ocean = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 18), this.oceanMat);
     this.ocean.receiveShadow = true;
     this.ocean.userData.ocean = true;
     this.root.add(this.ocean);
@@ -272,6 +275,7 @@ export class Globe {
 
     this.satellites = new Satellites(this);
     this.fleet = new Fleet(this);
+    this.groundcam = new GroundCam(this);
     this.riding = null;
     this.quality = 'auto';
     this.stats = { culled: 0, visible: 0 };
@@ -330,13 +334,25 @@ export class Globe {
     const sat = this.fleet.pick(this.raycaster);
     if (sat) return { kind: 'sat', item: sat };
     const hits = this.raycaster.intersectObjects(this.pickables, false);
+    const shown = (o) => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
     for (const h of hits) {
-      if (!h.object.parent.parent.visible || !h.object.userData.view.group.visible) continue;
+      if (!shown(h.object)) continue;
       if (this.cutaway.on && this.cutaway.clips(h.point)) continue;
-      return { kind: 'country', view: h.object.userData.view, country: h.object.userData.view.c, point: h.point };
+      const view = h.object.userData.view;
+      if (h.object.userData.unit) return { kind: 'unit', unit: h.object.userData.unit, view, country: view.c, point: h.point };
+      return { kind: 'country', view, country: view.c, point: h.point };
     }
     const sea = this.raycaster.intersectObject(this.ocean, false)[0];
     return sea ? { kind: 'ocean', point: sea.point } : null;
+  }
+
+  /** Hover glow for an official unit (state, county...) in the current breakdown. */
+  setHoveredUnit(unit) {
+    const piece = unit && this.layers ? [...this.layers.values()].map((L) => L.piece(unit)).find(Boolean) : null;
+    if (this.hoveredUnit === piece) return;
+    if (this.hoveredUnit) this.hoveredUnit.hover.to(0, 0.25, EASE.exit);
+    this.hoveredUnit = piece;
+    if (piece) piece.hover.to(1, 0.3, EASE.enter);
   }
 
   setHovered(view) {
@@ -383,11 +399,17 @@ export class Globe {
         if (c === node) { lift = 0.1 + 0.06 * E; accent = 1; spread = E; }
         else if (c.subregion === node.subregion) { dim = 0.4; }
         else { dim = 1; lift = -0.004; }
+      } else if (level === 'admin') {
+        const country = focus.country;
+        if (c === country) { lift = 0.05; }
+        else if (c.subregion === country.subregion) { dim = 0.55; }
+        else { dim = 1; lift = -0.004; }
       }
       const d = 1.1;
       v.lift.to(lift, d); v.dim.to(dim, d); v.tint.to(tint, d); v.accent.to(accent, d * 0.8);
       v.ox.to(off.x, d); v.oy.to(off.y, d); v.oz.to(off.z, d);
       const tiles = level === 'pieces' && c === node;
+      if (level === 'admin') { v.spread.to(0, 0.6); continue; }
       const wasTiles = v.tilesGroup?.visible || false;
       if (tiles !== wasTiles || (c === node && prev.node !== node)) {
         v.showTiles(tiles);
@@ -395,7 +417,49 @@ export class Globe {
       }
       v.spread.to(spread, 1.2, EASE.enter);
     }
+    if (level !== 'admin') this.setAdmin(null);
     if (fly) this.frame(node, level, E, dur);
+  }
+
+  /**
+   * Official breakdown. `nodes` are the parents whose children are drawn (country first,
+   * then each unit on the path); the deepest one is the live layer.
+   *   mode 'parts': the deepest layer's children are pulled apart (explode).
+   *   mode 'unit' : the deepest layer's `focus` child is lifted, its siblings fade back.
+   * Higher layers keep their units in place, faded, with the path unit hidden (its own
+   * layer is drawn instead), so the rest of the country stays as context.
+   */
+  setAdmin(st) {
+    this.layers ||= new Map();
+    if (!st || (this.adminCountry && this.adminCountry !== st.country)) {
+      for (const L of this.layers.values()) L.dispose();
+      this.layers.clear();
+      if (this.adminCountry) {
+        const v = this.views.get(this.adminCountry.key);
+        v.landsGroup.visible = !(v.tilesGroup?.visible);
+      }
+      this.adminCountry = null;
+      this.hoveredUnit = null;
+      if (!st) return;
+    }
+    const cview = this.views.get(st.country.key);
+    this.adminCountry = st.country;
+    const want = new Set(st.nodes.map((n) => n.key));
+    for (const [k, L] of this.layers) if (!want.has(k)) { L.dispose(); this.layers.delete(k); }
+    st.nodes.forEach((n, depth) => {
+      let L = this.layers.get(n.key);
+      if (!L) { L = new UnitLayer(this, cview, n, n.children || []); this.layers.set(n.key, L); }
+      const deepest = depth === st.nodes.length - 1;
+      const next = st.nodes[depth + 1];
+      for (const p of L.pieces) {
+        if (next && p.u === next) { p.set({ shown: false }); continue; }
+        if (deepest && st.mode === 'parts') p.set({ spread: st.explode, lift: 0.4 + 0.6 * st.explode });
+        else if (deepest) p.set(p.u === st.focus ? { lift: 1, accent: 1 } : { dim: 0.3 });
+        else p.set({ dim: Math.min(0.8, 0.5 + 0.12 * (st.nodes.length - 2 - depth)) });
+      }
+    });
+    cview.landsGroup.visible = false;
+    if (cview.tilesGroup) cview.tilesGroup.visible = false;
   }
 
   /** Camera distance so the focused node fills about 70% of the free view. */
@@ -407,12 +471,14 @@ export class Globe {
       dir = this.camera.position.clone().normalize();
       dir.y = clamp(dir.y, -0.25, 0.45);
     } else {
-      const a = Math.min(Math.PI / 2, node.angRadius * (1 + 0.55 * E) + 0.035);
-      const r = 1.05 + (level === 'country' || level === 'pieces' ? 0.17 : level === 'subregion' ? 0.1 : 0.07);
+      const admin = level === 'admin';
+      const a = Math.min(Math.PI / 2, node.angRadius * (1 + 0.55 * E) + (admin ? 0.006 : 0.035));
+      const r = admin ? 1.08 : 1.05 + (level === 'country' || level === 'pieces' ? 0.17 : level === 'subregion' ? 0.1 : 0.07);
       dist = r * Math.cos(a) + (r * Math.sin(a)) / (tanMin * 0.74);
       dir = node.dir.clone();
+      if (admin) dist = Math.max(dist, 1.13);
     }
-    this.flyTo(dir, clamp(dist, 1.6, 5.2), dur);
+    this.flyTo(dir, clamp(dist, level === 'admin' ? 1.13 : 1.6, 5.2), dur);
   }
 
   /** tan of the half-angle of the free view (canvas minus panel or sheet), smaller axis. */
@@ -457,6 +523,13 @@ export class Globe {
 
   /** World-space point just above a node's surface, following its teardown offset. */
   anchor(node, out = new THREE.Vector3(), extra = 0.012) {
+    if (node.kind === 'unit') {
+      const v = this.views.get(node.country.key);
+      out.copy(node.dir).multiplyScalar(this.topR(node.centroid[0], node.centroid[1]) + extra).add(v.group.position);
+      const piece = this.layers ? [...this.layers.values()].map((L) => L.piece(node)).find((p) => p && p.shown) : null;
+      if (piece) out.add(piece.group.position);
+      return out;
+    }
     if (node.kind === 'country') {
       const v = this.views.get(node.key);
       return out.copy(node.dir).multiplyScalar(this.topR(node.centroid[0], node.centroid[1]) + extra).add(v.group.position);
@@ -557,6 +630,8 @@ export class Globe {
     if (this.pendingHover) {
       const hit = this.pick(this.pendingHover.x, this.pendingHover.y);
       this.setHovered(hit?.kind === 'country' ? hit.view : null);
+      this.setHoveredUnit(hit?.kind === 'unit' ? hit.unit : null);
+      if (hit?.kind === 'unit') this.renderer.domElement.style.cursor = 'pointer';
       this.emit('hover', hit, this.pendingHover);
       this.pendingHover = null;
     }
@@ -565,8 +640,17 @@ export class Globe {
     const sun = subsolar(sim.now());
     ll2v(sun.lat, sun.lng, 1, terrainUniforms.uSun.value);
     if (!this.riding) this.fleet.update();
+    const rideItem = this.riding && this.fleet.follow;
+    if (rideItem?.info && rideItem.vel.lengthSq() > 1e-14) {
+      const p = rideItem.pos.clone().addScaledVector(rideItem.vel.clone().normalize(), 0.07);
+      const [la, ln] = v2ll(p);
+      let dl = ln - rideItem.info.lng;
+      if (dl > 180) dl -= 360; else if (dl < -180) dl += 360;
+      this.groundcam.update(rideItem.info, { lat: la - rideItem.info.lat, lng: dl });
+    } else this.groundcam.update(null);
     this.cull();
     for (const v of this.views.values()) if (v.group.visible) v.update();
+    if (this.layers) for (const L of this.layers.values()) L.update();
     this.satellites.update(dt);
     this.weather.update(dt);
     this.cutaway.update(dt);
@@ -601,6 +685,7 @@ export class Globe {
   startRide(item) {
     this.fleet.follow = item;
     this.riding = { t0: performance.now() };
+    this.groundcam.start();
     this.fleet.tether.visible = false;
     this.flight = null;
     this.controls.enabled = false;
@@ -610,6 +695,7 @@ export class Globe {
   stopRide() {
     if (!this.riding) return;
     this.riding = null;
+    this.groundcam.stop();
     this.fleet.follow = null;
     this.fleet.tether.visible = !!this.fleet.selected;
     this.camera.up.set(0, 1, 0);
