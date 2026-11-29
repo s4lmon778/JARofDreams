@@ -24,6 +24,7 @@ Keys: `Esc` back up a level · `W` weather · `C` core · `N` news · `F` facts 
 ## Data sources (all free, no API keys)
 
 - **Shapes** — Natural Earth 1:110m via [`world-atlas`](https://github.com/topojson/world-atlas).
+- **Terrain** — NASA Blue Marble imagery with shaded relief and ocean-floor bathymetry, plus an elevation map and water mask (public domain; copies from the [three-globe](https://github.com/vasturiano/three-globe) example set) in `public/textures/`. Land blocks rise with real elevation (about 11x exaggerated), tops are relief-shaded with snow above ~4.4 km, cut walls show turf, soil and rock, and the sea is coloured by depth.
 - **Countries** — names, regions, languages, currencies from [mledoze/countries](https://github.com/mledoze/countries) (ODbL), bundled in `src/data/countries.json`.
 - **Live indicators** — population, GDP per person, life expectancy, urban share and capital coordinates from the [World Bank API](https://datahelpdesk.worldbank.org/knowledgebase/articles/889392).
 - **Weather** — [Open-Meteo](https://open-meteo.com) current conditions and forecasts.

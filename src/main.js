@@ -5,6 +5,7 @@ import './style.css';
 
 import { buildAtlas, pathOf } from './data/geo.js';
 import { Globe } from './globe/globe.js';
+import { loadTerrain } from './globe/terrain.js';
 import { LAYERS } from './globe/cutaway.js';
 import { tempColor } from './globe/weatherLayer.js';
 import { Labels } from './ui/labels.js';
@@ -22,9 +23,9 @@ const $ = (s) => document.querySelector(s);
 const size = (n) => (n.members ? n.members.length : 1);
 
 class App {
-  constructor() {
+  constructor(terrain) {
     this.atlas = buildAtlas();
-    this.globe = new Globe($('#stage'), this.atlas);
+    this.globe = new Globe($('#stage'), this.atlas, terrain);
     this.labels = new Labels($('#labels'), this.globe);
     this.panel = new Panel($('#panel'), this);
     this.games = new GameHost(this);
@@ -481,6 +482,14 @@ class App {
   }
 }
 
-const app = new App();
-window.__jar = app;
-app.boot();
+// The Earth's imagery and elevation shape the land blocks, so load them before building.
+loadTerrain()
+  .catch((err) => {
+    console.error(err);
+    return { elevKm: () => 0 };
+  })
+  .then((terrain) => {
+    const app = new App(terrain);
+    window.__jar = app;
+    app.boot();
+  });

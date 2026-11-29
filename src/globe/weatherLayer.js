@@ -63,7 +63,7 @@ export class WeatherLayer {
     if (!this.mesh) return;
     const d = this.dummy;
     this.entries.forEach((e, i) => {
-      d.position.copy(e.dir).multiplyScalar(R_TOP - 0.004);
+      d.position.copy(e.dir).multiplyScalar(this.globe.topR(e.lon, e.lat) - 0.004);
       d.quaternion.setFromUnitVectors(this.up, e.dir);
       d.scale.set(0.0048, Math.max(1e-4, e.height * g), 0.0048);
       d.updateMatrix();

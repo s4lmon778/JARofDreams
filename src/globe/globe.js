@@ -2,29 +2,30 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import ConicPolygonGeometry from 'three-conic-polygon-geometry';
 import { geoGraticule10 } from 'd3-geo';
-import { ll2v } from '../data/geo.js';
+import { ll2v, v2ll } from '../data/geo.js';
 import { cutIntoPieces } from '../data/pieces.js';
 import { Tween, EASE, clock, clamp } from '../util/anim.js';
 import { Satellites } from './satellites.js';
 import { WeatherLayer } from './weatherLayer.js';
 import { Cutaway } from './cutaway.js';
+import { EXAG, terrainUniforms, patchTop, patchSide, patchOcean } from './terrain.js';
 
+// With real imagery on the land, these are tint multipliers: white shows the Earth as it is.
 export const PALETTE = {
-  ocean: new THREE.Color('#2F95F0'),
-  paper: new THREE.Color('#4FC25A'),
-  side: new THREE.Color('#1F6B2B'),
-  ghost: new THREE.Color('#9CC9A2'),
-  ghostSide: new THREE.Color('#7BA883'),
+  ocean: new THREE.Color('#FFFFFF'),
+  paper: new THREE.Color('#FFFFFF'),
+  side: new THREE.Color('#FFFFFF'),
+  ghost: new THREE.Color('#D6DCDE'),
+  ghostSide: new THREE.Color('#C4CAC8'),
   ink: new THREE.Color('#17212B'),
   accent: new THREE.Color('#FF4F1A'),
 };
 
-// Vivid greens, one per subregion inside a torn-down region.
-const TINTS = ['#9BE15D', '#2FC48C', '#C9E43C', '#1FB5A8', '#6FD66B', '#E3D94A', '#45C9B0', '#A8EB8A'].map((c) => new THREE.Color(c));
+// Light colour washes over the imagery, one per subregion inside a torn-down region.
+const TINTS = ['#FFE7A3', '#B9F5C8', '#D6CCFF', '#FFC9BD', '#BEE3FF', '#F3FF9C', '#FFD0EE', '#A9F7EA'].map((c) => new THREE.Color(c));
 
 export const R_BOTTOM = 0.962;
 export const R_TOP = 1.024;
-const R_LINE = 1.0248;
 const CURVE_RES = 2.5;
 const DEG = Math.PI / 180;
 
@@ -40,17 +41,20 @@ function tangentPush(from, to, k, out) {
   return out.multiplyScalar((Math.acos(d) * k) / len);
 }
 
-/** Line segments that follow the sphere: each edge densified to under 2 degrees. */
+/** Line segments that follow the surface: each edge densified to under 2 degrees. `r` is a radius or (lng, lat) => radius. */
 function ringSegments(rings, r) {
+  const rad = typeof r === 'function' ? (v) => { const [lat, lng] = v2ll(v); return r(lng, lat); } : () => r;
   const pos = [];
   for (const ring of rings) {
     for (let i = 0; i < ring.length - 1; i++) {
       ll2v(ring[i][1], ring[i][0], 1, _a);
       ll2v(ring[i + 1][1], ring[i + 1][0], 1, _b);
       const n = Math.max(1, Math.ceil(_a.angleTo(_b) / (2 * DEG)));
-      let px = _a.x * r, py = _a.y * r, pz = _a.z * r;
+      const r0 = rad(_a);
+      let px = _a.x * r0, py = _a.y * r0, pz = _a.z * r0;
       for (let k = 1; k <= n; k++) {
-        const v = _a.clone().lerp(_b, k / n).normalize().multiplyScalar(r);
+        const v = _a.clone().lerp(_b, k / n).normalize();
+        v.multiplyScalar(rad(v));
         pos.push(px, py, pz, v.x, v.y, v.z);
         px = v.x; py = v.y; pz = v.z;
       }
@@ -68,7 +72,12 @@ class CountryView {
     this.group = new THREE.Group();
     this.top = new THREE.MeshStandardMaterial({ color: PALETTE.paper, roughness: 0.92, metalness: 0 });
     this.topAlt = new THREE.MeshStandardMaterial({ color: PALETTE.paper, roughness: 0.92, metalness: 0 });
-    this.side = new THREE.MeshStandardMaterial({ color: PALETTE.side, roughness: 0.95, metalness: 0 });
+    this.side = new THREE.MeshStandardMaterial({ color: PALETTE.side, roughness: 0.95, metalness: 0, side: THREE.DoubleSide });
+    this.uDim = { value: 0 };
+    for (const m of [this.top, this.topAlt, this.side]) m.userData.uDim = this.uDim;
+    patchTop(this.top);
+    patchTop(this.topAlt);
+    patchSide(this.side);
     this.line = new THREE.LineBasicMaterial({ color: PALETTE.ink, transparent: true, opacity: 0.45 });
     this.tintColor = PALETTE.paper.clone();
 
@@ -96,13 +105,14 @@ class CountryView {
   }
 
   makePiece(shape, topMat) {
-    // Sides + top cap only: the underside is never in view, and skipping it saves a draw call per piece.
-    const geo = new ConicPolygonGeometry(shape.coords, R_BOTTOM, R_TOP, false, true, true, CURVE_RES);
-    const mesh = new THREE.Mesh(geo, [this.side, topMat]);
+    // A closed block: walls, underside and a top that rises with the real terrain.
+    const top = this.globe.topR;
+    const geo = new ConicPolygonGeometry(shape.coords, R_BOTTOM, top, true, true, true, CURVE_RES);
+    const mesh = new THREE.Mesh(geo, [this.side, this.side, topMat]);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     mesh.userData.view = this;
-    const line = new THREE.LineSegments(ringSegments(shape.coords, R_LINE), this.line);
+    const line = new THREE.LineSegments(ringSegments(shape.coords, (lng, lat) => top(lng, lat) + 0.0009), this.line);
     line.raycast = () => {};
     const group = new THREE.Group();
     group.add(mesh, line);
@@ -142,13 +152,14 @@ class CountryView {
     const hover = this.hover.step();
     const accent = this.accent.step();
     const dim = this.dim.step();
+    this.uDim.value = dim;
     const tint = this.tint.step();
     const kind = this.markKind;
 
     const lift = this.lift.step() + 0.01 * hover + (kind === 'guess' ? 0.03 : 0.07) * mark + 0.04 * pulse;
     this.group.position.set(this.ox.step(), this.oy.step(), this.oz.step()).addScaledVector(this.c.dir, lift);
 
-    const col = this.top.color.copy(PALETTE.paper).lerp(this.tintColor, 0.7 * tint).lerp(PALETTE.ghost, dim);
+    const col = this.top.color.copy(PALETTE.paper).lerp(this.tintColor, 0.85 * tint).lerp(PALETTE.ghost, dim);
     col.lerp(PALETTE.accent, 0.1 * accent + (kind === 'answer' ? 0.6 : kind === 'option' ? 0.18 : 0) * mark + 0.55 * pulse);
     col.lerp(PALETTE.ink, 0.07 * hover + (kind === 'guess' ? 0.32 : 0) * mark);
     this.topAlt.color.copy(col).multiplyScalar(0.93);
@@ -163,9 +174,13 @@ class CountryView {
 }
 
 export class Globe {
-  constructor(container, atlas) {
+  constructor(container, atlas, terrain) {
     this.container = container;
     this.atlas = atlas;
+    this.terrain = terrain;
+    /** Radius of the land surface at a lng/lat: the block top plus exaggerated real elevation. */
+    this.topR = (lng, lat) => R_TOP + EXAG * terrain.elevKm(lng, lat);
+    terrainUniforms.uTop.value = R_TOP;
     this.pickables = [];
     this.handlers = { hover: [], click: [], interact: [], frame: [] };
     this.inset = new Tween(0);
@@ -220,6 +235,7 @@ export class Globe {
     scene.add(this.root);
 
     this.oceanMat = new THREE.MeshStandardMaterial({ color: PALETTE.ocean, roughness: 0.4, metalness: 0 });
+    patchOcean(this.oceanMat);
     this.ocean = new THREE.Mesh(new THREE.SphereGeometry(1, 128, 96), this.oceanMat);
     this.ocean.receiveShadow = true;
     this.ocean.userData.ocean = true;
@@ -421,7 +437,7 @@ export class Globe {
   anchor(node, out = new THREE.Vector3(), extra = 0.012) {
     if (node.kind === 'country') {
       const v = this.views.get(node.key);
-      return out.copy(node.dir).multiplyScalar(R_TOP + extra).add(v.group.position);
+      return out.copy(node.dir).multiplyScalar(this.topR(node.centroid[0], node.centroid[1]) + extra).add(v.group.position);
     }
     let lift = 0;
     const lv = node.members?.length ? this.views.get(node.members[0].key) : null;
@@ -517,6 +533,7 @@ export class Globe {
       this.pendingHover = null;
     }
 
+    terrainUniforms.uTime.value = clock.t;
     for (const v of this.views.values()) v.update();
     this.satellites.update(dt);
     this.weather.update(dt);
