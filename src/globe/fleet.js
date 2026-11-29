@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ll2v } from '../data/geo.js';
 import { positionAt, periodMin } from '../services/sats.js';
 import { sim } from '../util/simclock.js';
@@ -13,35 +14,33 @@ const ACCENT = '#FF4F1A';
  */
 export const altToR = (km) => 1.075 + 0.26 * Math.log10(1 + km / 400);
 
+/** A small satellite model, merged into ONE vertex-coloured mesh (one draw call each). */
 function model(kind) {
-  const g = new THREE.Group();
-  const body = new THREE.MeshStandardMaterial({ color: '#E9E4D8', roughness: 0.45, metalness: 0.3 });
-  const panel = new THREE.MeshStandardMaterial({ color: '#2B4C7E', roughness: 0.35, metalness: 0.5, emissive: '#0B1A33' });
-  const gold = new THREE.MeshStandardMaterial({ color: '#D9A441', roughness: 0.35, metalness: 0.7 });
+  const parts = [];
+  const add = (geo, color, fn) => {
+    const m = new THREE.Matrix4();
+    if (fn) fn(m);
+    geo.applyMatrix4(m);
+    const c = new THREE.Color(color);
+    const n = geo.attributes.position.count;
+    const col = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) { col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b; }
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    parts.push(geo.index ? geo.toNonIndexed() : geo);
+  };
+  const BODY = '#E9E4D8', PANEL = '#2B4C7E', GOLD = '#D9A441';
   if (kind === 'station') {
-    g.add(new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.003, 0.003), body)); // truss
-    for (const x of [-0.021, -0.012, 0.012, 0.021]) {
-      const p = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.0006, 0.022), panel);
-      p.position.x = x;
-      g.add(p);
-    }
-    const mod = new THREE.Mesh(new THREE.CylinderGeometry(0.0028, 0.0028, 0.018, 10), body);
-    mod.rotation.x = Math.PI / 2;
-    g.add(mod);
+    add(new THREE.BoxGeometry(0.05, 0.003, 0.003), BODY);
+    for (const x of [-0.021, -0.012, 0.012, 0.021]) add(new THREE.BoxGeometry(0.006, 0.0006, 0.022), PANEL, (m) => m.makeTranslation(x, 0, 0));
+    add(new THREE.CylinderGeometry(0.0028, 0.0028, 0.018, 10), BODY, (m) => m.makeRotationX(Math.PI / 2));
   } else {
-    const box = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.006, 0.008), kind === 'telescope' ? body : gold);
-    g.add(box);
-    for (const s of [-1, 1]) {
-      const p = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.0005, 0.006), panel);
-      p.position.x = s * 0.011;
-      g.add(p);
-    }
-    if (kind === 'telescope') {
-      const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.0032, 0.0032, 0.013, 12), body);
-      tube.rotation.x = Math.PI / 2;
-      g.add(tube);
-    }
+    add(new THREE.BoxGeometry(0.006, 0.006, 0.008), kind === 'telescope' ? BODY : GOLD);
+    for (const s of [-1, 1]) add(new THREE.BoxGeometry(0.014, 0.0005, 0.006), PANEL, (m) => m.makeTranslation(s * 0.011, 0, 0));
+    if (kind === 'telescope') add(new THREE.CylinderGeometry(0.0032, 0.0032, 0.013, 12), BODY, (m) => m.makeRotationX(Math.PI / 2));
   }
+  for (const p of parts) for (const k of Object.keys(p.attributes)) if (!['position', 'normal', 'color'].includes(k)) p.deleteAttribute(k);
+  const g = new THREE.Group();
+  g.add(new THREE.Mesh(mergeGeometries(parts), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.35 })));
   // An invisible, larger shell so a tap doesn't need pixel precision.
   const hit = new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 6), new THREE.MeshBasicMaterial({ visible: false }));
   hit.userData.hit = true;

@@ -1,17 +1,18 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import ConicPolygonGeometry from 'three-conic-polygon-geometry';
-import { geoGraticule10 } from 'd3-geo';
+import { geoGraticule10, geoContains } from 'd3-geo';
 import { ll2v, v2ll } from '../data/geo.js';
 import { cutIntoPieces } from '../data/pieces.js';
 import { Tween, EASE, clock, clamp } from '../util/anim.js';
 import { Satellites } from './satellites.js';
 import { WeatherLayer } from './weatherLayer.js';
 import { Cutaway } from './cutaway.js';
-import { EXAG, terrainUniforms, patchTop, patchSide, patchOcean, patchMagma, buildCoverMask } from './terrain.js';
+import { EXAG, terrainUniforms, patchTop, patchSide, patchOcean, patchMagma, buildCoverMask, faceted } from './terrain.js';
 import { Fleet } from './fleet.js';
 import { UnitLayer } from './units.js';
 import { GroundCam } from './groundcam.js';
+import { LandBatch } from './landbatch.js';
 import { sim, subsolar } from '../util/simclock.js';
 
 // With real imagery on the land, these are tint multipliers: white shows the Earth as it is.
@@ -36,6 +37,7 @@ const CURVE_RES = 2.5;
 const DEG = Math.PI / 180;
 
 const _a = new THREE.Vector3();
+const _off = new THREE.Vector3();
 const _b = new THREE.Vector3();
 
 /** Tangent push away from `from`, proportional to the angle between them (the exploded-view rule). */
@@ -93,6 +95,8 @@ class CountryView {
     this.ox = new Tween(0); this.oy = new Tween(0); this.oz = new Tween(0);
     this.markKind = null;
     this.pulseAt = -10;
+    this.inView = true;
+    this.tweens = [this.lift, this.dim, this.tint, this.accent, this.hover, this.mark, this.spread, this.ox, this.oy, this.oz];
 
     this.landsGroup = new THREE.Group();
     const base = c.lands[0].dir;
@@ -113,13 +117,14 @@ class CountryView {
   makePiece(shape, topMat) {
     // A closed block: walls, underside and a top that rises with the real terrain.
     const top = this.globe.topR;
-    const geo = new ConicPolygonGeometry(shape.coords, R_BOTTOM, top, true, true, true, CURVE_RES);
-    const g = geo.groups;
+    const raw = new ConicPolygonGeometry(shape.coords, R_BOTTOM, top, true, true, true, CURVE_RES);
+    const g = raw.groups;
     if (g.length === 3 && g[0].start + g[0].count === g[1].start) {
-      geo.clearGroups();
-      geo.addGroup(g[0].start, g[0].count + g[1].count, 0);
-      geo.addGroup(g[2].start, g[2].count, 1);
+      raw.clearGroups();
+      raw.addGroup(g[0].start, g[0].count + g[1].count, 0);
+      raw.addGroup(g[2].start, g[2].count, 1);
     }
+    const geo = faceted(raw);
     const mesh = new THREE.Mesh(geo, [this.side, topMat]);
     mesh.castShadow = false;
     mesh.receiveShadow = true;
@@ -172,7 +177,15 @@ class CountryView {
     this.landsGroup.visible = !on;
   }
 
-  update() {
+  /** True when nothing about this country is changing, so its frame can be skipped. */
+  settled() {
+    for (const tw of this.tweens) if (!tw.done) return false;
+    return clock.t - this.pulseAt > 1.5;
+  }
+
+  update(force = false) {
+    if (!force && this.written && this.settled()) return;
+    this.written = true;
     const t = clock.t;
     const p = clamp((t - this.pulseAt) / 1.4, 0, 1);
     const pulse = p > 0 && p < 1 ? Math.sin(Math.PI * p) : 0;
@@ -186,9 +199,16 @@ class CountryView {
 
     const lift = this.lift.step() + 0.01 * hover + (kind === 'guess' ? 0.03 : 0.07) * mark + 0.04 * pulse;
     this.group.position.set(this.ox.step(), this.oy.step(), this.oz.step()).addScaledVector(this.c.dir, lift);
-    const out = lift > 0.004 || this.spread.v > 0.01 || Math.abs(this.ox.v) + Math.abs(this.oy.v) + Math.abs(this.oz.v) > 0.002 || this.globe.adminCountry === this.c;
+    const offs = Math.abs(this.ox.v) + Math.abs(this.oy.v) + Math.abs(this.oz.v);
+    const admin = this.globe.adminCountry === this.c;
+    const out = lift > 0.004 || this.spread.v > 0.01 || offs > 0.002 || admin;
     if (out) this.ensurePit();
-    if (this.pit) this.pit.visible = out && this.group.visible;
+    if (this.pit) this.pit.visible = out && this.inView;
+    // Resting or gently lifted countries live in the land batch; anything that moves
+    // sideways, explodes, lifts high or glows uses its own meshes.
+    this.active = admin || this.spread.v > 0.005 || mark > 0.005 || pulse > 0 || accent > 0.01 || !!this.tilesGroup?.visible;
+    this.moved = lift > 0.012 || offs > 0.0005;
+    this.group.visible = this.active && this.inView;
 
     const col = this.top.color.copy(PALETTE.paper).lerp(this.tintColor, 0.85 * tint).lerp(PALETTE.ghost, dim);
     col.lerp(PALETTE.accent, 0.1 * accent + (kind === 'answer' ? 0.6 : kind === 'option' ? 0.18 : 0) * mark + 0.55 * pulse);
@@ -197,12 +217,16 @@ class CountryView {
     this.side.color.copy(PALETTE.side).lerp(PALETTE.ghostSide, dim).lerp(PALETTE.accent, 0.35 * pulse + (kind === 'answer' ? 0.4 : 0) * mark);
     this.line.color.copy(PALETTE.ink).lerp(PALETTE.accent, Math.max(accent, kind === 'answer' ? mark : 0));
     this.line.opacity = 0.42 * (1 - 0.72 * dim) + 0.5 * accent;
+    _off.set(this.ox.v, this.oy.v, this.oz.v);
+    this.globe.batch?.write(this.index, dim, this.active, hover, lift, col, _off);
 
     const caster = lift > 0.006 || this.spread.v > 0.01;
     if (caster !== this.caster) {
+      this.globe.casters += caster ? 1 : this.caster ? -1 : 0;
       this.caster = caster;
       for (const p of this.lands) p.mesh.castShadow = caster;
       for (const p of this.tiles || []) p.mesh.castShadow = caster;
+      // (hidden meshes don't render, so batched countries cast through the batch instead)
     }
 
     const s = this.spread.step();
@@ -226,11 +250,14 @@ export class Globe {
     this.flight = null;
     this.focus = { level: 'world', node: atlas.world, explode: 0.5 };
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    // MSAA is expensive at high pixel ratios and barely visible there, so only use it on 1x screens.
+    const dpr = window.devicePixelRatio || 1;
+    const renderer = new THREE.WebGLRenderer({ antialias: dpr < 1.5, alpha: true, powerPreference: 'high-performance', stencil: false });
+    renderer.setPixelRatio(Math.min(dpr, 1.5));
     renderer.localClippingEnabled = true;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.casters = 0;
     renderer.setClearColor(0x000000, 0);
     container.appendChild(renderer.domElement);
     this.renderer = renderer;
@@ -248,7 +275,7 @@ export class Globe {
     const key = new THREE.DirectionalLight(0xffffff, 2.5);
     key.position.set(-2.4, 2.8, 2.2);
     key.castShadow = true;
-    key.shadow.mapSize.set(2048, 2048);
+    key.shadow.mapSize.set(1536, 1536);
     Object.assign(key.shadow.camera, { left: -1.4, right: 1.4, top: 1.4, bottom: -1.4, near: 0.1, far: 30 });
     key.shadow.bias = -0.0004;
     key.shadow.normalBias = 0.012;
@@ -276,7 +303,7 @@ export class Globe {
     buildCoverMask(atlas.countries.map((c) => c.feature));
     patchOcean(this.oceanMat);
     // A faceted icosphere: each triangle of sea is one flat colour (the low-poly look).
-    this.ocean = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 18), this.oceanMat);
+    this.ocean = new THREE.Mesh(faceted(new THREE.IcosahedronGeometry(1, 18)), this.oceanMat);
     this.ocean.receiveShadow = true;
     this.ocean.userData.ocean = true;
     this.root.add(this.ocean);
@@ -296,9 +323,20 @@ export class Globe {
     this.views = new Map();
     atlas.countries.forEach((c) => {
       const v = new CountryView(this, c);
+      v.index = this.views.size;
       this.views.set(c.key, v);
       this.root.add(v.group);
     });
+    this.batch = new LandBatch(this, [...this.views.values()]);
+    // Bounding boxes per land piece, for the fast lat/lng pick.
+    this.landBoxes = [];
+    for (const v of this.views.values()) {
+      for (const land of v.c.lands) {
+        let a = Infinity, b = Infinity, c2 = -Infinity, d = -Infinity;
+        for (const [x, y] of land.coords[0]) { if (x < a) a = x; if (y < b) b = y; if (x > c2) c2 = x; if (y > d) d = y; }
+        this.landBoxes.push({ v, box: [a, b, c2, d] });
+      }
+    }
 
     this.satellites = new Satellites(this);
     this.fleet = new Fleet(this);
@@ -360,17 +398,30 @@ export class Globe {
     }
     const sat = this.fleet.pick(this.raycaster);
     if (sat) return { kind: 'sat', item: sat };
-    const hits = this.raycaster.intersectObjects(this.pickables, false);
     const shown = (o) => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
+    // Only meshes on screen are worth ray-testing (lifted countries, official units).
+    const candidates = this.pickables.filter((m) => {
+      if (m.userData.unit) return shown(m);
+      const v = m.userData.view;
+      return v.inView && (v.active || v.moved) && m.parent.parent.visible;
+    });
+    const hits = this.raycaster.intersectObjects(candidates, false);
     for (const h of hits) {
-      if (!shown(h.object)) continue;
       if (this.cutaway.on && this.cutaway.clips(h.point)) continue;
       const view = h.object.userData.view;
       if (h.object.userData.unit) return { kind: 'unit', unit: h.object.userData.unit, view, country: view.c, point: h.point };
       return { kind: 'country', view, country: view.c, point: h.point };
     }
-    const sea = this.raycaster.intersectObject(this.ocean, false)[0];
-    return sea ? { kind: 'ocean', point: sea.point } : null;
+    // Resting land is batched, so find the country under the ray by geography instead.
+    const p = this.raycaster.ray.intersectSphere(new THREE.Sphere(new THREE.Vector3(), R_TOP), new THREE.Vector3());
+    if (!p) return null;
+    if (this.cutaway.on && this.cutaway.clips(p)) return null;
+    const [lat, lng] = v2ll(p);
+    for (const { v, box } of this.landBoxes) {
+      if (lng < box[0] || lng > box[2] || lat < box[1] || lat > box[3]) continue;
+      if (geoContains(v.c.feature, [lng, lat])) return { kind: 'country', view: v, country: v.c, point: p };
+    }
+    return { kind: 'ocean', point: p };
   }
 
   /** Hover glow for an official unit (state, county...) in the current breakdown. */
@@ -676,8 +727,12 @@ export class Globe {
       this.groundcam.update(rideItem.info, { lat: la - rideItem.info.lat, lng: dl });
     } else this.groundcam.update(null);
     this.cull();
-    for (const v of this.views.values()) if (v.group.visible) v.update();
+    for (const v of this.views.values()) if (v.inView) v.update();
     if (this.layers) for (const L of this.layers.values()) L.update();
+    this.batch.flush();
+    // Shadows: the batch only casts while something is lifted, so at rest the shadow pass is empty.
+    const live = this.casters > 0 || (this.layers && this.layers.size > 0);
+    this.batch.top.castShadow = this.batch.walls.castShadow = live;
     this.satellites.update(dt);
     this.weather.update(dt);
     this.cutaway.update(dt);
@@ -699,10 +754,10 @@ export class Globe {
       const lifted = v.lift.v > 0.05 || v.spread.v > 0.05 || v.mark.v > 0.05;
       const ang = Math.acos(clamp(camDir.dot(v.c.dir), -1, 1));
       const show = this.cutaway.on || ang < horizon + v.c.angRadius + (lifted ? 0.5 : 0.12);
-      if (show !== v.group.visible) {
-        v.group.visible = show;
-        if (show) v.update();
-        else if (v.pit) v.pit.visible = false;
+      if (show !== v.inView) {
+        v.inView = show;
+        if (show) v.update(true);
+        else { v.group.visible = false; if (v.pit) v.pit.visible = false; }
       }
       if (show) vis++;
     }
@@ -740,7 +795,7 @@ export class Globe {
     this.quality = mode;
     const high = mode !== 'low';
     this.setShadows(high);
-    this.renderer.setPixelRatio(mode === 'low' ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setPixelRatio(mode === 'low' ? 1 : mode === 'high' ? Math.min(window.devicePixelRatio || 1, 2) : Math.min(window.devicePixelRatio || 1, 1.5));
     this.resize();
   }
 
@@ -757,7 +812,7 @@ export class Globe {
     if (this.frameTimes.length < 90) return;
     const avg = this.frameTimes.reduce((a, b) => a + b, 0) / this.frameTimes.length;
     this.frameTimes.length = 0;
-    if (this.lockQuality || this.quality !== 'auto' || avg <= 1 / 38) return;
+    if (this.lockQuality || this.quality !== 'auto' || avg <= 1 / 52) return;
     // First drop the soft shadows, then the pixel ratio.
     if (this.renderer.shadowMap.enabled) {
       this.setShadows(false);

@@ -45,6 +45,7 @@ export class Cutaway {
     const g = this.globe;
     const mats = [g.oceanMat, g.graticule.material];
     for (const v of g.views.values()) mats.push(v.top, v.topAlt, v.side, v.line);
+    if (g.batch) mats.push(g.batch.top.material, g.batch.walls.material, g.batch.lines.material);
     return mats;
   }
 

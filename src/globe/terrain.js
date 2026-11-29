@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { geoEquirectangular, geoPath } from 'd3-geo';
+import { MERGED_STATE_GLSL } from './landbatch.js';
 
 // Real Earth surface, from NASA imagery (public domain, via three-globe's example set):
 //   earth-color.jpg   Blue Marble with shaded relief and ocean-floor bathymetry
@@ -118,6 +119,24 @@ export function buildCoverMask(features) {
   return t;
 }
 
+/**
+ * Low-poly without `flat` varyings (which ANGLE's Direct3D backend - Chrome on Windows -
+ * can drop for large draws): un-index the geometry and give every vertex its triangle's
+ * centre. The vertex shader samples the biome at that centre, so all three corners agree
+ * and the face fills with one colour on every GPU.
+ */
+export function faceted(geo) {
+  const g = geo.index ? geo.toNonIndexed() : geo;
+  const p = g.attributes.position.array;
+  const c = new Float32Array(p.length);
+  for (let i = 0; i + 8 < p.length; i += 9) {
+    const x = (p[i] + p[i + 3] + p[i + 6]) / 3, y = (p[i + 1] + p[i + 4] + p[i + 7]) / 3, z = (p[i + 2] + p[i + 5] + p[i + 8]) / 3;
+    for (let k = 0; k < 9; k += 3) { c[i + k] = x; c[i + k + 1] = y; c[i + k + 2] = z; }
+  }
+  g.setAttribute('aCenter', new THREE.BufferAttribute(c, 3));
+  return g;
+}
+
 // ------------------------------------------------------------------ shaders
 // Low-poly style: every triangle takes ONE colour. The vertex shader reads the imagery
 // at the vertex, picks a biome (or sea depth band) and hands it to the fragment shader
@@ -126,7 +145,14 @@ export function buildCoverMask(features) {
 
 const SHARED = /* glsl */ `
   uniform sampler2D uColor; uniform sampler2D uTerrain; uniform sampler2D uNightTex; uniform sampler2D uCover;
-  uniform float uTime; uniform float uBump; uniform float uExag; uniform float uTop; uniform float uDim;
+  uniform float uTime; uniform float uBump; uniform float uExag; uniform float uTop;
+  #ifdef JAR_MERGED
+    // Batched land: per-country state arrives from the vertex shader instead of uniforms.
+    varying float vMDim; varying vec3 vMTint;
+    #define uDim vMDim
+  #else
+    uniform float uDim;
+  #endif
   uniform vec3 uSun; uniform float uNightOn;
 
   float jhash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
@@ -158,16 +184,20 @@ const SHARED = /* glsl */ `
 
 const VERT_HEAD = /* glsl */ `
   ${SHARED}
+  #ifdef JAR_MERGED
+    attribute float aC; uniform sampler2D uState;
+  #endif
   varying vec3 vObj;
-  flat varying vec3 vFace;
-  flat varying float vFaceW;
+  varying vec3 vFace;
+  varying float vFaceW;
+  attribute vec3 aCenter;
 `;
 
 const FRAG_HEAD = /* glsl */ `
   ${SHARED}
   varying vec3 vObj;
-  flat varying vec3 vFace;
-  flat varying float vFaceW;
+  varying vec3 vFace;
+  varying float vFaceW;
 
   float jnoise(vec3 x) {
     vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 * f);
@@ -213,28 +243,41 @@ function patch(material, key, vertBody, edit) {
     Object.assign(shader.uniforms, terrainUniforms);
     // Per-material: how far this country is faded back (0 in focus, 1 ghosted).
     shader.uniforms.uDim = material.userData.uDim || { value: 0 };
+    if (material.userData.uState) shader.uniforms.uState = material.userData.uState;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\n' + VERT_HEAD)
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vObj = position;\n' + vertBody);
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vObj = position;\n' + MERGED_VERT + vertBody);
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\n' + FRAG_HEAD);
     edit(shader);
   };
-  material.customProgramCacheKey = () => key;
+  material.customProgramCacheKey = () => key + (material.defines && 'JAR_MERGED' in material.defines ? '-m' : '');
 }
 
+// Batched land: read this vertex's country state (dim, hidden, hover, lift, colour) from the data texture.
+const MERGED_VERT = /* glsl */ `
+  #ifdef JAR_MERGED
+    ${MERGED_STATE_GLSL}
+    vMDim = jst.r;
+    vMTint = jtn.rgb * (1.0 - 0.07 * jst.b);
+  #endif
+`;
+
 // One shade wobble per facet, so flat plains still read as low-poly triangles.
-const FACET = /* glsl */ `float jshade = 0.9 + 0.12 * jhash(floor(position * 900.0));`;
+const FACET = /* glsl */ `float jshade = 0.9 + 0.12 * jhash(floor(aCenter * 900.0));`;
 
 /** Land tops: one biome colour per triangle, lit per facet, dark with city lights at night. */
 export function patchTop(material) {
-  patch(material, 'jar-top-lp', `
-    vec2 jv = jarUVv(position);
+  patch(material, 'jar-top-lp2', `
+    vec2 jv = jarUVv(aCenter);
     ${FACET}
     vFace = jarBiome(texture2D(uColor, jv).rgb, texture2D(uTerrain, jv).r) * jshade;
     vFaceW = 0.0;`,
   (shader) => {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <color_fragment>', `#include <color_fragment>
+        #ifdef JAR_MERGED
+          diffuseColor.rgb *= vMTint;
+        #endif
         vec2 juv = jarUV(vObj);
         vec3 jtex = mix(vFace, vec3(jarLuma(vFace)) * 0.75 + 0.2, uDim * 0.85);
         float jnight = jarNight(vObj);
@@ -250,6 +293,9 @@ export function patchSide(material) {
     vFaceW = texture2D(uTerrain, jarUVv(position)).r;`,
   (shader) => {
     shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+      #ifdef JAR_MERGED
+        diffuseColor.rgb *= mix(vec3(1.0), vec3(0.77, 0.79, 0.78), vMDim);
+      #endif
       vec2 juv = jarUV(vObj);
       float jel = texture2D(uTerrain, juv).r;
       float jtop = uTop + jel * uExag;
@@ -270,8 +316,8 @@ export function patchSide(material) {
 
 /** Sea: faceted, three depth bands from the bathymetry, islands in the land palette, magma under the land. */
 export function patchOcean(material) {
-  patch(material, 'jar-ocean-lp', `
-    vec2 jv = jarUVv(position);
+  patch(material, 'jar-ocean-lp2', `
+    vec2 jv = jarUVv(aCenter);
     vec3 jraw = texture2D(uColor, jv).rgb;
     vec4 jter = texture2D(uTerrain, jv);
     ${FACET}

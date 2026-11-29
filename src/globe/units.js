@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import ConicPolygonGeometry from 'three-conic-polygon-geometry';
 import { Tween, EASE, clamp } from '../util/anim.js';
-import { patchTop, patchSide } from './terrain.js';
+import { patchTop, patchSide, faceted } from './terrain.js';
 
 // Light washes so neighbouring units read apart, like a political map over the terrain.
 const WASH = ['#FFFFFF', '#FFE9A8', '#C9F2C4', '#D8D0FF', '#FFD3C4', '#C6E6FF', '#F4FFB0', '#FFD6EE', '#BFF5EA'].map((c) => new THREE.Color(c));
@@ -55,13 +55,14 @@ class UnitPiece {
     const res = clamp(deg / 5, 0.12, 2.5);
     this.meshes = [];
     for (const land of u.lands) {
-      const geo = new ConicPolygonGeometry(land.coords, R_BOTTOM, globe.topR, true, true, true, res);
-      const g = geo.groups;
+      const raw = new ConicPolygonGeometry(land.coords, R_BOTTOM, globe.topR, true, true, true, res);
+      const g = raw.groups;
       if (g.length === 3 && g[0].start + g[0].count === g[1].start) {
-        geo.clearGroups();
-        geo.addGroup(g[0].start, g[0].count + g[1].count, 0);
-        geo.addGroup(g[2].start, g[2].count, 1);
+        raw.clearGroups();
+        raw.addGroup(g[0].start, g[0].count + g[1].count, 0);
+        raw.addGroup(g[2].start, g[2].count, 1);
       }
+      const geo = faceted(raw);
       const mesh = new THREE.Mesh(geo, [this.side, this.top]);
       mesh.userData.unit = u;
       mesh.userData.view = layer.cview;
