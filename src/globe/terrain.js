@@ -207,6 +207,12 @@ const FRAG_HEAD = /* glsl */ `
   // Molten bed under the land: cooled basalt crust split by glowing lava veins that slowly drift.
   vec4 jarMagma(vec3 p, float t) {
     vec3 q = normalize(p) * 52.0;
+  #ifdef JAR_LITE
+    // Low quality: three sines instead of two octaves of value noise.
+    float w = sin(q.x * 1.3 + t * 0.2) * sin(q.y * 1.7 - t * 0.15) * sin(q.z * 1.1 + q.x * 0.4);
+    float rl = 1.0 - abs(w);
+    return vec4(mix(vec3(0.08, 0.05, 0.045), vec3(0.3, 0.07, 0.02), rl * rl), clamp(pow(rl, 9.0) * 1.3, 0.0, 1.0));
+  #endif
     float n1 = jnoise(q + vec3(0.0, t * 0.04, 0.0));
     float n2 = jnoise(q * 2.3 - vec3(t * 0.06, 0.0, t * 0.03));
     float ridge = 1.0 - abs((n1 * 0.68 + n2 * 0.32) * 2.0 - 1.0);
@@ -225,20 +231,41 @@ const FRAG_HEAD = /* glsl */ `
   }
   float jarNight(vec3 p) { return uNightOn * smoothstep(0.06, -0.16, dot(normalize(p), uSun)); }
   vec3 jarShadeNight(vec3 c, float n, vec3 p) {
+  #ifndef JAR_LITE
     float dusk = uNightOn * (1.0 - smoothstep(0.0, 0.14, abs(dot(normalize(p), uSun) + 0.02)));
     c = mix(c, c * vec3(1.0, 0.72, 0.55), dusk * 0.5);
+  #endif
     return mix(c, c * vec3(0.07, 0.09, 0.2), n);
   }
 `;
 
 const LIGHTS = /* glsl */ `#include <emissivemap_fragment>
+  #ifndef JAR_LITE
   {
     float city = texture2D(uNightTex, juv).r;
     totalEmissiveRadiance += vec3(1.0, 0.74, 0.38) * pow(city, 1.4) * jnight * 2.6 * (1.0 - uDim * 0.8);
-  }`;
+  }
+  #endif`;
+
+// Every terrain material, so the quality setting can switch them all to the lite path at once.
+const PATCHED = new Set();
+let lite = false;
+export function unpatch(m) { PATCHED.delete(m); }
+export function setLite(on) {
+  lite = on;
+  for (const m of PATCHED) applyLite(m);
+}
+function applyLite(m) {
+  const d = { ...(m.defines || {}) };
+  if (lite) d.JAR_LITE = ''; else delete d.JAR_LITE;
+  m.defines = d;
+  m.needsUpdate = true;
+}
 
 function patch(material, key, vertBody, edit) {
   material.flatShading = true;
+  PATCHED.add(material);
+  if (lite) applyLite(material);
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, terrainUniforms);
     // Per-material: how far this country is faded back (0 in focus, 1 ghosted).

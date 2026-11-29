@@ -167,7 +167,7 @@ export class Satellites {
       // Start near what the camera sees so the first hops are on screen.
       const camDir = this.globe.camera.position.clone().normalize();
       const visible = this.pool.filter((c) => c.dir.dot(camDir) > 0.35);
-      this.comets.forEach((cm, i) => {
+      this.comets.slice(0, this.maxComets ?? this.comets.length).forEach((cm, i) => {
         cm.at = visible.length ? visible[(Math.random() * visible.length) | 0] : this.pickNext(null);
         cm.state = 'wait';
         cm.wait = 0.2 + i * 0.55;
@@ -215,7 +215,8 @@ export class Satellites {
   }
 
   update(dt) {
-    for (const c of this.comets) c.update(dt);
+    const n = this.maxComets ?? this.comets.length;
+    for (let i = 0; i < this.comets.length; i++) if (i < n || this.comets[i].state === 'fly') this.comets[i].update(dt);
     for (const l of this.links || []) {
       const k = clamp((clock.t - l.t0) / 1.1, 0, 1);
       l.mat.dashSize = l.len * (1 - (1 - k) ** 3) + 1e-4;

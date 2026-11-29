@@ -65,6 +65,8 @@ export class Labels {
   }
 
   update() {
+    // Low quality redraws labels every other frame.
+    if ((this.n = (this.n || 0) + 1) % (this.globe.labelEvery || 1)) return;
     const placed = this.boxes;
     placed.length = 0;
     const tags = [];

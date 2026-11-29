@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import ConicPolygonGeometry from 'three-conic-polygon-geometry';
 import { Tween, EASE, clamp } from '../util/anim.js';
-import { patchTop, patchSide, faceted } from './terrain.js';
+import { patchTop, patchSide, faceted, unpatch } from './terrain.js';
 
 // Light washes so neighbouring units read apart, like a political map over the terrain.
 const WASH = ['#FFFFFF', '#FFE9A8', '#C9F2C4', '#D8D0FF', '#FFD3C4', '#C6E6FF', '#F4FFB0', '#FFD6EE', '#BFF5EA'].map((c) => new THREE.Color(c));
@@ -121,6 +121,7 @@ class UnitPiece {
       if (i >= 0) globe.pickables.splice(i, 1);
     }
     this.lineObj.geometry.dispose();
+    unpatch(this.top); unpatch(this.side);
     this.top.dispose(); this.side.dispose(); this.line.dispose();
   }
 }

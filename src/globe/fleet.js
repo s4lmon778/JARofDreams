@@ -64,6 +64,17 @@ export class Fleet {
     this.tether.raycast = () => {};
     this.group.add(this.tether);
     this.tmp = new THREE.Vector3();
+    this._prev = new THREE.Vector3();
+    this._fwd = new THREE.Vector3();
+    this._m = new THREE.Matrix4();
+    this._zero = new THREE.Vector3();
+    this._y = new THREE.Vector3(0, 1, 0);
+    this.ringsOn = true;
+  }
+
+  setRings(on) {
+    this.ringsOn = on;
+    for (const it of this.items) it.ring.visible = on;
   }
 
   setSats(sats) {
@@ -75,6 +86,7 @@ export class Fleet {
       this.group.add(obj);
       // A faint ring along the orbit, drawn from the elements once.
       const ring = this.orbitLine(s);
+      ring.visible = this.ringsOn;
       return { sat: s, obj, ring, pos: new THREE.Vector3(), vel: new THREE.Vector3(), info: null };
     });
   }
@@ -138,15 +150,14 @@ export class Fleet {
       it.obj.visible = true;
       it.info = p;
       const r = altToR(p.alt);
-      const prev = it.pos.clone();
+      const prev = this._prev.copy(it.pos);
       ll2v(p.lat, p.lng, r, it.pos);
       if (prev.lengthSq() > 0) it.vel.subVectors(it.pos, prev);
       it.obj.position.copy(it.pos);
       // Panels face along the orbit, belly to the Earth.
       up.copy(it.pos).normalize();
-      const fwd = it.vel.lengthSq() > 1e-14 ? it.vel.clone().normalize() : new THREE.Vector3(0, 1, 0);
-      const m = new THREE.Matrix4().lookAt(new THREE.Vector3(), fwd, up);
-      it.obj.quaternion.setFromRotationMatrix(m);
+      const fwd = it.vel.lengthSq() > 1e-14 ? this._fwd.copy(it.vel).normalize() : this._y;
+      it.obj.quaternion.setFromRotationMatrix(this._m.lookAt(this._zero, fwd, up));
       const s = this.follow === it ? 0.35 : 1;
       it.obj.scale.setScalar(s);
       // Keep the inertial orbit ring lined up with the spinning Earth.

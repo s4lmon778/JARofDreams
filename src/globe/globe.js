@@ -8,7 +8,8 @@ import { Tween, EASE, clock, clamp } from '../util/anim.js';
 import { Satellites } from './satellites.js';
 import { WeatherLayer } from './weatherLayer.js';
 import { Cutaway } from './cutaway.js';
-import { EXAG, terrainUniforms, patchTop, patchSide, patchOcean, patchMagma, buildCoverMask, faceted } from './terrain.js';
+import { EXAG, terrainUniforms, patchTop, patchSide, patchOcean, patchMagma, buildCoverMask, faceted, setLite } from './terrain.js';
+import { TIERS, ORDER, guessTier } from './quality.js';
 import { Fleet } from './fleet.js';
 import { UnitLayer } from './units.js';
 import { GroundCam } from './groundcam.js';
@@ -244,7 +245,10 @@ export class Globe {
     this.topR = (lng, lat) => R_TOP + EXAG * terrain.elevKm(lng, lat);
     terrainUniforms.uTop.value = R_TOP;
     this.pickables = [];
-    this.handlers = { hover: [], click: [], interact: [], frame: [] };
+    this.handlers = { hover: [], click: [], interact: [], frame: [], quality: [] };
+    this.frameNo = 0;
+    this.satEvery = 1;
+    this.labelEvery = 1;
     this.inset = new Tween(0);
     this.insetY = new Tween(0);
     this.flight = null;
@@ -356,9 +360,13 @@ export class Globe {
     this.bindEvents();
 
     this.frameTimes = [];
+    this.warmFrames = 0;
     this.lockQuality = new URLSearchParams(location.search).has('hq');
     this.resize();
     new ResizeObserver(() => this.resize()).observe(container);
+    let saved = 'auto';
+    try { saved = localStorage.getItem('jar.quality') || 'auto'; } catch { /* ignore */ }
+    this.setQuality(this.lockQuality ? 'high' : saved, { persist: false });
   }
 
   on(name, fn) { this.handlers[name].push(fn); return () => (this.handlers[name] = this.handlers[name].filter((f) => f !== fn)); }
@@ -657,11 +665,18 @@ export class Globe {
   }
 
   async warm() {
+    // Shaders for things that are hidden at start (a lifted country's own meshes, a pit)
+    // would otherwise compile the first time they appear - a visible stall on slow devices.
+    const v = this.views.values().next().value;
+    v.ensurePit();
+    const was = [v.group.visible, v.pit.visible];
+    v.group.visible = true; v.pit.visible = true;
     try {
       await this.renderer.compileAsync(this.scene, this.camera);
     } catch {
       this.renderer.compile(this.scene, this.camera);
     }
+    [v.group.visible, v.pit.visible] = was;
   }
 
   start() {
@@ -720,7 +735,8 @@ export class Globe {
     terrainUniforms.uTime.value = clock.t;
     const sun = subsolar(sim.now());
     ll2v(sun.lat, sun.lng, 1, terrainUniforms.uSun.value);
-    if (!this.riding) this.fleet.update();
+    this.frameNo++;
+    if (!this.riding && this.frameNo % this.satEvery === 0) this.fleet.update();
     const rideItem = this.riding && this.fleet.follow;
     if (rideItem?.info && rideItem.vel.lengthSq() > 1e-14) {
       const p = rideItem.pos.clone().addScaledVector(rideItem.vel.clone().normalize(), 0.07);
@@ -793,13 +809,35 @@ export class Globe {
     this.flyTo(dir, 3.2, 1.2);
   }
 
-  /** 'auto' adapts to the GPU; 'high' keeps shadows and full resolution; 'low' drops both. */
-  setQuality(mode) {
+  /** 'auto' | 'low' | 'medium' | 'high'. Auto starts from a device guess and then adapts. */
+  setQuality(mode, { persist = true } = {}) {
+    if (!['auto', ...ORDER].includes(mode)) mode = 'auto';
     this.quality = mode;
-    const high = mode !== 'low';
-    this.setShadows(high);
-    this.renderer.setPixelRatio(mode === 'low' ? 1 : mode === 'high' ? Math.min(window.devicePixelRatio || 1, 2) : Math.min(window.devicePixelRatio || 1, 1.5));
-    this.resize();
+    if (persist) { try { localStorage.setItem('jar.quality', mode); } catch { /* ignore */ } }
+    this.applyTier(mode === 'auto' ? guessTier(this.renderer) : mode, true);
+  }
+
+  applyTier(name, resetPr) {
+    const T = TIERS[name];
+    this.tier = name;
+    this.setShadows(T.shadows);
+    if (T.map && this.key.shadow.mapSize.x !== T.map) {
+      this.key.shadow.mapSize.set(T.map, T.map);
+      if (this.key.shadow.map) { this.key.shadow.map.dispose(); this.key.shadow.map = null; }
+    }
+    setLite(T.lite);
+    this.fleet.setRings(T.rings);
+    this.satellites.maxComets = T.comets;
+    this.satEvery = T.satEvery;
+    this.labelEvery = T.labelEvery;
+    const dpr = window.devicePixelRatio || 1;
+    this.prCap = Math.min(dpr, T.cap);
+    this.prMin = Math.min(this.prCap, T.min);
+    this.prCeil = this.prCap;
+    this.goodWindows = 0;
+    const pr = this.renderer.getPixelRatio();
+    if (resetPr || pr > this.prCap) { this.renderer.setPixelRatio(this.prCap); this.resize(); }
+    this.emit('quality', name);
   }
 
   setShadows(on) {
@@ -809,22 +847,35 @@ export class Globe {
     this.scene.traverse((o) => { if (o.material) [].concat(o.material).forEach((m) => (m.needsUpdate = true)); });
   }
 
-  /** Quality tier: drop the pixel ratio when an integrated GPU can't keep up. */
+  /**
+   * Auto quality: dynamic resolution. Every 60 frames, look at the MEDIAN frame time (so a
+   * one-off stall doesn't count). Too slow: lower the render resolution in steps, and once at
+   * the tier's floor drop a tier. Comfortably fast for a few windows: raise it again, but never
+   * back to a resolution that already proved too slow.
+   */
   adapt(dt) {
+    if (this.quality !== 'auto' || this.lockQuality) return;
+    if (++this.warmFrames < 120) return;
     this.frameTimes.push(dt);
-    if (this.frameTimes.length < 90) return;
-    const avg = this.frameTimes.reduce((a, b) => a + b, 0) / this.frameTimes.length;
+    if (this.frameTimes.length < 60) return;
+    const med = this.frameTimes.slice().sort((a, b) => a - b)[30];
     this.frameTimes.length = 0;
-    if (this.lockQuality || this.quality !== 'auto' || avg <= 1 / 52) return;
-    // First drop the soft shadows, then the pixel ratio.
-    if (this.renderer.shadowMap.enabled) {
-      this.setShadows(false);
-      return;
-    }
     const pr = this.renderer.getPixelRatio();
-    if (pr > 1) {
-      this.renderer.setPixelRatio(Math.max(1, pr - 0.25));
-      this.resize();
-    }
+    const set = (v) => { this.renderer.setPixelRatio(Math.round(v * 100) / 100); this.resize(); };
+    if (med > 1 / 48) {
+      this.goodWindows = 0;
+      if (pr > this.prMin + 0.01) {
+        this.prCeil = Math.min(this.prCeil, pr - 0.05);
+        set(Math.max(this.prMin, pr - 0.15));
+      } else {
+        const i = ORDER.indexOf(this.tier);
+        if (i > 0) this.applyTier(ORDER[i - 1], false);
+      }
+    } else if (med < 1 / 56) {
+      if (++this.goodWindows >= 4 && pr < this.prCeil - 0.01) {
+        set(Math.min(this.prCeil, pr + 0.1));
+        this.goodWindows = 0;
+      }
+    } else this.goodWindows = 0;
   }
 }

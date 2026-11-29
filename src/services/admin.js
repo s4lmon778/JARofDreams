@@ -10,7 +10,8 @@ const levelsCache = new Map();
 
 // Some files carry the country's name where the level's name should be; fill in the real ones.
 const LEVEL_NAMES = {
-  CHN: { 1: 'Provinces', 2: 'Prefectures', 3: 'Counties' },
+  // geoBoundaries' second level for China is county-level (Guangdong has 91), not the 21 prefectures.
+  CHN: { 1: 'Provinces', 2: 'Counties', 3: 'Townships' },
 };
 const notALevelName = (c) => !c || /republic|kingdom|federation|commonwealth|emirates|people|state of|united/i.test(c);
 const featureCache = new Map();

@@ -58,6 +58,8 @@ class App {
     this.renderCrumbs();
     this.applyLang();
     onLang(() => this.onLangChange());
+    this.globe.on('quality', () => { this.renderQuality(); this.stats?.render(); });
+    this.renderQuality();
   }
 
   // ------------------------------------------------------------ language
@@ -71,6 +73,7 @@ class App {
 
   onLangChange() {
     this.applyLang();
+    this.renderQuality();
     this.renderCrumbs();
     this.focusLabels();
     this.refreshPins();
@@ -91,7 +94,35 @@ class App {
     });
   }
 
+  /** Quality label on the bar: the chosen mode, plus the tier Auto is running at. */
+  renderQuality() {
+    const g = this.globe;
+    const key = { auto: 'qAuto', low: 'qLow', medium: 'qMedium', high: 'qHigh' };
+    const el = document.querySelector('[data-qlabel]');
+    if (el) el.textContent = g.quality === 'auto' ? `${t('qAuto')} · ${t(key[g.tier])}` : t(key[g.quality]);
+  }
+
+  toggleQualityMenu() {
+    const m = document.getElementById('qmenu');
+    if (!m.hidden) { m.hidden = true; return; }
+    document.getElementById('langmenu').hidden = true;
+    const opts = [['auto', 'qAuto', 'qAutoD'], ['low', 'qLow', 'qLowD'], ['medium', 'qMedium', 'qMediumD'], ['high', 'qHigh', 'qHighD']];
+    m.innerHTML = `<div class="kicker">${t('quality')}</div>` + opts.map(([q, k, d]) => `<button role="menuitemradio" aria-checked="${this.globe.quality === q}" class="lm qm ${this.globe.quality === q ? 'on' : ''}" data-q="${q}"><span><b>${t(k)}</b><small>${t(d)}</small></span></button>`).join('');
+    m.hidden = false;
+    m.onclick = (e) => {
+      const b = e.target.closest('[data-q]');
+      if (!b) return;
+      this.globe.setQuality(b.dataset.q);
+      m.hidden = true;
+    };
+    setTimeout(() => {
+      const away = (e) => { if (!m.contains(e.target) && !e.target.closest('[data-act="quality"]')) { m.hidden = true; document.removeEventListener('pointerdown', away, true); } };
+      document.addEventListener('pointerdown', away, true);
+    });
+  }
+
   toggleLangMenu() {
+    document.getElementById('qmenu').hidden = true;
     const m = document.getElementById('langmenu');
     if (!m.hidden) { m.hidden = true; return; }
     m.innerHTML = `<div class="kicker">${t('language')}</div>` + LANGS.map((l) => `<button role="menuitemradio" aria-checked="${l.code === getLang()}" class="lm ${l.code === getLang() ? 'on' : ''}" data-lang="${l.code}" lang="${l.code}"><span>${l.name}</span><code>${l.code.toUpperCase()}</code></button>`).join('');
@@ -419,6 +450,7 @@ class App {
       else if (act === 'jar') this.openJar();
       else if (act === 'news') this.openTab('news');
       else if (act === 'lang') this.toggleLangMenu();
+      else if (act === 'quality') this.toggleQualityMenu();
       else if (act === 'iss') this.selectSat(this.globe.fleet.items.find((i) => i.sat.id === 25544));
       else if (act === 'night') this.setNight(!this.nightOn);
       else if (act === 'facts') this.openTab('facts');

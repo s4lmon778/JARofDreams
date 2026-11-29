@@ -66,7 +66,7 @@ export class Stats {
           <dt>Sim time</dt><dd data-sim>—</dd>
           <dt>GPU</dt><dd class="st-gpu" title="${this.gpu}">${this.gpu}</dd>
         </dl>
-        <div class="st-q">${['auto', 'high', 'low'].map((q) => `<button class="chip ${this.app.globe.quality === q ? 'on' : ''}" data-q="${q}">${q}</button>`).join('')}</div>
+        <div class="st-q">${['auto', 'low', 'medium', 'high'].map((q) => `<button class="chip ${this.app.globe.quality === q ? 'on' : ''}" data-q="${q}">${q}</button>`).join('')}</div>
       </div>` : ''}`;
     this.update();
   }
@@ -88,7 +88,7 @@ export class Stats {
     set('tris', (info.triangles / 1000).toFixed(0) + 'k');
     set('vis', `${g.stats.visible} of ${g.views.size} (${g.stats.culled} behind the horizon)`);
     set('shadow', g.renderer.shadowMap.enabled ? 'on' : 'off');
-    set('res', `${g.renderer.getPixelRatio().toFixed(2)}× · ${g.quality}`);
+    set('res', `${g.renderer.getPixelRatio().toFixed(2)}× · ${g.quality === 'auto' ? 'auto → ' + g.tier : g.tier}`);
     set('sats', `${g.fleet.items.length} tracked`);
     const d = sim.now();
     set('sim', `${d.toISOString().slice(11, 19)} UTC${sim.warp !== 1 ? ` · ${sim.warp}×` : ''}`);
