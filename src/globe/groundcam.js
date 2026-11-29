@@ -12,7 +12,12 @@ const LAYERS = [
   { id: 'VIIRS_NOAA20_CorrectedReflectance_TrueColor', label: 'VIIRS camera · NOAA-20' },
   { id: 'MODIS_Terra_CorrectedReflectance_TrueColor', label: 'MODIS camera · Terra' },
 ];
-const HALF = 7; // degrees of latitude either side of the patch centre
+// Two layers: a sharp one around the satellite and a wide, coarser one that reaches to the
+// horizon ahead, so the view isn't real imagery up close and bare globe beyond.
+const TIERS = [
+  { name: 'wide', half: 26, px: 1024, ahead: 0.24, every: 0.35, order: 1, offset: -1, segs: 64 },
+  { name: 'near', half: 7, px: 1024, ahead: 0.07, every: 0.45, order: 2, offset: -2, segs: 56 },
+];
 
 const VERT = /* glsl */ `
   varying vec2 vUv; varying vec3 vObj;
@@ -34,9 +39,8 @@ export class GroundCam {
   constructor(globe) {
     this.globe = globe;
     this.patches = [];
-    this.center = null;
-    this.loading = false;
-    this.current = null; // { url, label, date, lat, lng }
+    this.state = TIERS.map(() => ({ center: null, loading: false }));
+    this.current = null; // { url, label, date, lat, lng } of the sharp layer
   }
 
   date() {
@@ -44,24 +48,37 @@ export class GroundCam {
     return d.toISOString().slice(0, 10);
   }
 
-  url(layer, lat, lng, date) {
-    const hw = Math.min(40, HALF / Math.max(0.25, Math.cos((lat * Math.PI) / 180)));
+  url(layer, lat, lng, date, tier) {
+    const HALF = tier.half;
+    const hw = Math.min(70, HALF / Math.max(0.25, Math.cos((lat * Math.PI) / 180)));
     const minLat = Math.max(-90, lat - HALF), maxLat = Math.min(90, lat + HALF);
-    const minLng = lng - hw, maxLng = lng + hw;
-    const h = 1024, w = Math.round(Math.min(2048, (h * (maxLng - minLng)) / (maxLat - minLat)));
+    // Keep the box inside -180..180 (the map service won't wrap): slide it rather than skip it.
+    let minLng = lng - hw, maxLng = lng + hw;
+    if (minLng < -180) { maxLng = Math.min(180, maxLng - (minLng + 180)); minLng = -180; }
+    if (maxLng > 180) { minLng = Math.max(-180, minLng - (maxLng - 180)); maxLng = 180; }
+    const h = tier.px, w = Math.round(Math.min(2048, (h * (maxLng - minLng)) / (maxLat - minLat)));
     return {
       url: `${WMS}?SERVICE=WMS&REQUEST=GetMap&VERSION=1.1.1&LAYERS=${layer.id}&SRS=EPSG:4326&BBOX=${minLng.toFixed(3)},${minLat.toFixed(3)},${maxLng.toFixed(3)},${maxLat.toFixed(3)}&WIDTH=${w}&HEIGHT=${h}&FORMAT=image/jpeg&TIME=${date}`,
       box: { minLat, maxLat, minLng, maxLng },
     };
   }
 
-  /** Called every frame while riding with the satellite's ground point and heading. */
-  update(info, ahead) {
-    if (info && this.active) {
-      // Centre each patch a little ahead of the satellite, where the camera is looking.
-      const lat = info.lat + ahead.lat, lng = info.lng + ahead.lng;
-      const far = !this.center || Math.hypot(lat - this.center.lat, (lng - this.center.lng) * Math.cos((lat * Math.PI) / 180)) > HALF * 0.45;
-      if (far && !this.loading && Math.abs(lng) < 180 - HALF * 2) this.load(lat, lng, 0);
+  /**
+   * Called every frame while riding. `aheadAt(d)` gives the ground point d (globe units) ahead
+   * of the satellite; each layer is centred a little ahead, where the camera is looking.
+   */
+  update(aheadAt) {
+    if (aheadAt && this.active) {
+      TIERS.forEach((tier, i) => {
+        const st = this.state[i];
+        if (st.loading) return;
+        const [lat, lng0] = aheadAt(tier.ahead);
+        const lng = ((lng0 + 540) % 360) - 180;
+        let dl = st.center ? Math.abs(lng - st.center.lng) : 0;
+        if (dl > 180) dl = 360 - dl;
+        const far = !st.center || Math.hypot(lat - st.center.lat, dl * Math.cos((lat * Math.PI) / 180)) > tier.half * tier.every;
+        if (far) this.load(i, lat, lng, 0);
+      });
     }
     for (const p of this.patches) {
       p.fade = Math.min(1, p.fade + clock.dt * (p.dying ? -1.5 : 1.2));
@@ -73,28 +90,34 @@ export class GroundCam {
     });
   }
 
-  load(lat, lng, layerIndex) {
+  load(ti, lat, lng, layerIndex) {
+    const tier = TIERS[ti], st = this.state[ti];
     const layer = LAYERS[layerIndex];
-    if (!layer) { this.loading = false; return; }
-    this.loading = true;
+    if (!layer) {
+      // Neither camera has this spot: don't retry it every frame.
+      st.loading = false; st.center = { lat, lng };
+      return;
+    }
+    st.loading = true;
     const date = this.date();
-    const { url, box } = this.url(layer, lat, lng, date);
+    const { url, box } = this.url(layer, lat, lng, date, tier);
     const img = new Image();
     img.crossOrigin = 'anonymous';
     img.onload = () => {
-      this.loading = false;
+      st.loading = false;
       if (!this.active) return;
-      this.center = { lat, lng };
-      this.addPatch(img, box);
-      this.current = { url, label: layer.label, date, lat, lng };
+      st.center = { lat, lng };
+      this.addPatch(img, box, ti);
+      if (tier.name === 'near') this.current = { url, label: layer.label, date, lat, lng };
     };
-    img.onerror = () => this.load(lat, lng, layerIndex + 1);
+    img.onerror = () => this.load(ti, lat, lng, layerIndex + 1);
     img.src = url;
   }
 
-  addPatch(img, box) {
+  addPatch(img, box, ti) {
     const g = this.globe;
-    const N = 56;
+    const tier = TIERS[ti];
+    const N = tier.segs;
     const pos = [], uv = [], idx = [];
     const v = new THREE.Vector3();
     for (let j = 0; j <= N; j++) {
@@ -104,7 +127,7 @@ export class GroundCam {
         const lat = box.minLat + t * (box.maxLat - box.minLat);
         const wrapped = ((lng + 540) % 360) - 180;
         // Drape over the land blocks; sit just above the sea elsewhere.
-        const r = g.terrain.waterAt(wrapped, lat) ? 1.0025 : g.topR(wrapped, lat) + 0.0018;
+        const r = (g.terrain.waterAt(wrapped, lat) ? 1.0025 : g.topR(wrapped, lat) + 0.0018) + (ti ? 0.0004 : 0);
         ll2v(lat, wrapped, r, v);
         pos.push(v.x, v.y, v.z);
         uv.push(u, t);
@@ -126,17 +149,17 @@ export class GroundCam {
     const mat = new THREE.ShaderMaterial({
       uniforms: { map: { value: tex }, fade: { value: 0 }, uSun: terrainUniforms.uSun, uNightOn: terrainUniforms.uNightOn },
       vertexShader: VERT, fragmentShader: FRAG,
-      transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+      transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: tier.offset, polygonOffsetUnits: tier.offset,
     });
     const mesh = new THREE.Mesh(geo, mat);
-    mesh.renderOrder = 2;
+    mesh.renderOrder = tier.order;
     mesh.raycast = () => {};
     g.root.add(mesh);
-    for (const p of this.patches) p.dying = true;
-    this.patches.push({ mesh, fade: 0, dying: false });
+    for (const p of this.patches) if (p.tier === ti) p.dying = true;
+    this.patches.push({ mesh, fade: 0, dying: false, tier: ti });
   }
 
-  start() { this.active = true; this.center = null; }
+  start() { this.active = true; this.state = TIERS.map(() => ({ center: null, loading: false })); }
 
   stop() {
     this.active = false;

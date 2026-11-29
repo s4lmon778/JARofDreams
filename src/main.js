@@ -17,6 +17,7 @@ import { GameHost } from './games/host.js';
 import { account } from './services/account.js';
 import { loadIndicators } from './services/worldbank.js';
 import { loadGlobalWeather, describe } from './services/weather.js';
+import { RideGuide } from './ui/rideguide.js';
 import { loadDesk } from './services/news.js';
 import { loadSatellites } from './services/sats.js';
 import { nextLevel, childrenOf, unitPath, getUnit, levelLabel, unitLabel, adminLevels } from './services/admin.js';
@@ -155,6 +156,8 @@ class App {
     setTimeout(() => $('#loader').remove(), 900);
     this.loadLive();
     this.loadWeather();
+    // The snapshot holds 48 hours; re-read it now and then so "now" stays the current hour.
+    setInterval(() => this.loadWeather(), 15 * 60000);
     loadDesk();
     this.loadSats();
     account.init();
@@ -325,7 +328,7 @@ class App {
         if (c && this.mode === 'explore') this.go(c);
         return;
       }
-      if (this.mode === 'game') { this.games.onCountry(hit.country); return; }
+      if (this.mode === 'game') { this.games.onCountry(hit.country, hit.point); return; }
       if (hit.kind === 'unit') {
         const f = this.focus;
         if (f.level === 'unit' && f.node === hit.unit) this.breakDown(hit.unit);
@@ -506,11 +509,13 @@ class App {
     const item = this.satCard.item;
     if (this.globe.riding) {
       this.globe.stopRide();
+      this.rideGuide.stop();
       document.body.classList.remove('riding');
     } else if (item) {
       if (this.panel.node) { this.panel.hide(); this.globe.setInset(0, 0); }
       if (this.cutawayOn) this.setCutaway(false);
       this.globe.startRide(item);
+      (this.rideGuide ||= new RideGuide(this)).start();
       document.body.classList.add('riding');
       this.toast(`Riding with ${item.sat.name}. Try 60× time to watch day turn to night. Esc to get off.`);
     }

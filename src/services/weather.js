@@ -17,9 +17,11 @@ const WMO = {
 
 export const describe = (code) => WMO[code] || ['—', '·'];
 
+const BASE = import.meta.env.BASE_URL;
+
 function cached(key) {
   try {
-    const raw = sessionStorage.getItem(key);
+    const raw = localStorage.getItem(key);
     if (!raw) return null;
     const { at, data } = JSON.parse(raw);
     if (Date.now() - at > CACHE_MIN * 60000) return null;
@@ -30,53 +32,124 @@ function cached(key) {
 }
 
 function store(key, data) {
-  try { sessionStorage.setItem(key, JSON.stringify({ at: Date.now(), data })); } catch { /* full or blocked */ }
+  try { localStorage.setItem(key, JSON.stringify({ at: Date.now(), data })); } catch { /* full or blocked */ }
+}
+
+// Open-Meteo's free tier limits calls per visitor (and counts every place in a batch). After a
+// 429, leave it alone for a while and serve the snapshot instead of hammering it.
+let coolUntil = 0;
+async function openMeteo(url) {
+  if (Date.now() < coolUntil) throw new Error('Open-Meteo is rate-limiting this connection');
+  const res = await fetch(url);
+  if (res.status === 429) { coolUntil = Date.now() + 10 * 60000; throw new Error('Open-Meteo is rate-limiting this connection'); }
+  if (!res.ok) throw new Error('Open-Meteo ' + res.status);
+  return res.json();
+}
+
+// ---------------------------------------------------------------- the deploy-time snapshot
+// Built every 3 hours by the Pages workflow (scripts/fetch-weather.mjs): 48 hourly values per
+// capital, so "now" is read from the right hour even when the file is a few hours old.
+let snapPromise = null, snapAt = 0;
+export function loadSnapshot() {
+  // Re-read every half hour: a long-open tab picks up the next deploy's snapshot.
+  if (Date.now() - snapAt > 30 * 60000) { snapPromise = null; snapAt = Date.now(); }
+  snapPromise ||= fetch(`${BASE}weather/now.json`, { cache: 'no-cache' })
+    .then((r) => (r.ok ? r.json() : null))
+    .catch(() => null);
+  return snapPromise;
+}
+
+const hourOf = (s) => {
+  if (!s?.t0 || !s.T?.length) return -1;
+  const i = Math.floor((Date.now() / 1000 - s.t0) / 3600);
+  return i >= 0 && i < s.T.length ? i : -1;
+};
+const localIso = (s, unix) => new Date((unix + (s.off || 0)) * 1000).toISOString().slice(0, 16);
+
+function fromSnapshot(snap, points) {
+  const out = [];
+  for (const p of points) {
+    const s = snap.places[p.id];
+    const i = hourOf(s);
+    if (i < 0) continue;
+    out.push({
+      id: p.id, name: p.name, place: p.place, lat: p.lat, lon: p.lon,
+      temp: s.T[i], code: s.C[i], wind: s.W[i], hum: s.H[i], isDay: s.N[i],
+      time: localIso(s, s.t0 + i * 3600), tz: s.tz,
+    });
+  }
+  return out;
+}
+
+/** The same shape as an Open-Meteo forecast response, built from a capital's snapshot entry. */
+export async function snapshotForecast(id) {
+  const snap = await loadSnapshot();
+  const s = snap?.places?.[id];
+  const i = hourOf(s);
+  if (i < 0) return null;
+  return {
+    snapshot: snap.updated,
+    timezone_abbreviation: s.tz,
+    current: {
+      temperature_2m: s.T[i], apparent_temperature: s.A?.[i] ?? s.T[i], weather_code: s.C[i],
+      wind_speed_10m: s.W[i], relative_humidity_2m: s.H[i], is_day: s.N[i], time: localIso(s, s.t0 + i * 3600),
+    },
+    daily: { time: s.d.t.map((u) => localIso(s, u).slice(0, 10)), weather_code: s.d.c, temperature_2m_max: s.d.hi, temperature_2m_min: s.d.lo, precipitation_probability_max: s.d.p },
+  };
 }
 
 /**
- * Current weather at every capital, fetched in batches (Open-Meteo accepts
- * comma-separated coordinate lists and returns one result per location).
+ * Current weather at every capital: from the deploy-time snapshot when it's there (no calls to
+ * Open-Meteo at all), otherwise live in batches as before.
  */
 export async function loadGlobalWeather(points) {
+  const snap = await loadSnapshot();
+  if (snap?.places) {
+    const list = fromSnapshot(snap, points);
+    if (list.length > points.length * 0.5) return list;
+  }
   const hit = cached('jar.weather.global');
   if (hit) return hit;
   const out = [];
   const size = 80;
-  const batches = [];
-  for (let i = 0; i < points.length; i += size) batches.push(points.slice(i, i + size));
-  await Promise.all(
-    batches.map(async (batch) => {
-      const url = `${API}?latitude=${batch.map((p) => p.lat.toFixed(2)).join(',')}&longitude=${batch.map((p) => p.lon.toFixed(2)).join(',')}` +
-        '&current=temperature_2m,weather_code,wind_speed_10m,relative_humidity_2m,is_day&timezone=auto';
-      const res = await fetch(url);
-      if (!res.ok) throw new Error('Open-Meteo ' + res.status);
-      let json = await res.json();
-      if (!Array.isArray(json)) json = [json];
-      json.forEach((r, i) => {
-        const p = batch[i];
-        const c = r.current || {};
-        out.push({
-          id: p.id, name: p.name, place: p.place, lat: p.lat, lon: p.lon,
-          temp: c.temperature_2m, code: c.weather_code, wind: c.wind_speed_10m, hum: c.relative_humidity_2m,
-          isDay: c.is_day, time: c.time, tz: r.timezone_abbreviation,
-        });
+  for (let i = 0; i < points.length; i += size) {
+    const batch = points.slice(i, i + size);
+    const url = `${API}?latitude=${batch.map((p) => p.lat.toFixed(2)).join(',')}&longitude=${batch.map((p) => p.lon.toFixed(2)).join(',')}` +
+      '&current=temperature_2m,weather_code,wind_speed_10m,relative_humidity_2m,is_day&timezone=auto';
+    let json = await openMeteo(url);
+    if (!Array.isArray(json)) json = [json];
+    json.forEach((r, k) => {
+      const p = batch[k];
+      const c = r.current || {};
+      out.push({
+        id: p.id, name: p.name, place: p.place, lat: p.lat, lon: p.lon,
+        temp: c.temperature_2m, code: c.weather_code, wind: c.wind_speed_10m, hum: c.relative_humidity_2m,
+        isDay: c.is_day, time: c.time, tz: r.timezone_abbreviation,
       });
-    }),
-  );
+    });
+  }
   store('jar.weather.global', out);
   return out;
 }
 
-export async function loadForecast(lat, lon) {
+/**
+ * Forecast for one place, live from Open-Meteo (one location, cached for 20 minutes). If that
+ * fails, the country's capital from the snapshot stands in (`fallbackId` is its ISO3 code).
+ */
+export async function loadForecast(lat, lon, fallbackId) {
   const key = `jar.weather.${lat.toFixed(2)},${lon.toFixed(2)}`;
   const hit = cached(key);
   if (hit) return hit;
   const url = `${API}?latitude=${lat.toFixed(3)}&longitude=${lon.toFixed(3)}` +
     '&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m,relative_humidity_2m,is_day' +
     '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&forecast_days=6&timezone=auto';
-  const res = await fetch(url);
-  if (!res.ok) throw new Error('Open-Meteo ' + res.status);
-  const data = await res.json();
-  store(key, data);
-  return data;
+  try {
+    const data = await openMeteo(url);
+    store(key, data);
+    return data;
+  } catch (err) {
+    const snap = fallbackId && (await snapshotForecast(fallbackId));
+    if (snap) return snap;
+    throw err;
+  }
 }

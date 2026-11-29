@@ -552,6 +552,25 @@ button.duel-opt:hover { border-color: var(--ink); }
   .stats { display: none; }
 }
 .riding .lbl.sat { opacity: 0 !important; pointer-events: none !important; }
+/* Ride-along: the world's own place tags give way to the ride's "now over" card and cities. */
+.riding .lbl.tagged:not(.ride), .riding .lbl.callout:not(.ride) { opacity: 0 !important; pointer-events: none !important; }
+.ridehud { position: fixed; top: 22px; left: 50%; transform: translateX(-50%); z-index: 6; pointer-events: none; }
+.ride-card {
+  display: grid; justify-items: center; gap: 2px; padding: 9px 18px 10px; border-radius: 14px;
+  background: color-mix(in srgb, var(--paper) 92%, transparent); border: 1px solid var(--ink);
+  box-shadow: 0 12px 28px -16px rgba(23, 33, 43, 0.55); text-align: center;
+}
+.ride-card.pop { animation: ride-pop 0.5s cubic-bezier(0.2, 1.4, 0.4, 1); }
+@keyframes ride-pop { from { transform: scale(0.7); opacity: 0; } }
+.ride-k { font: 600 9.5px/1 var(--mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--accent); }
+.ride-here { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; justify-content: center; }
+.ride-here b { font-size: 17px; font-weight: 650; }
+.ride-here .nat { font-size: 13px; color: var(--muted); }
+.ride-u { font-size: 13px; color: var(--ink); }
+.ride-flag { height: 0.8em; width: auto; margin-right: 6px; border-radius: 2px; box-shadow: 0 0 0 1px rgba(23, 33, 43, 0.15); vertical-align: -0.02em; }
+.ride-next .ride-flag { height: 0.95em; margin: 0 2px; vertical-align: -0.15em; }
+.ride-next { font: 500 11px/1.3 var(--mono); color: var(--muted); }
+.lbl-body.tag.city { font-size: 11px; }
 .sc-cam { margin-top: 12px; display: grid; gap: 6px; }
 .sc-cam-img { position: relative; border-radius: 10px; overflow: hidden; aspect-ratio: 16 / 10; background: #0b1220; box-shadow: 0 0 0 1px var(--line); }
 .sc-cam-img img { width: 100%; height: 100%; object-fit: cover; display: block; }

@@ -228,7 +228,7 @@ export class Panel {
     const where = isUnit ? n.name : n.meta.capital || n.name;
     body.innerHTML = `<p class="muted">Loading forecast for ${esc(where)}…</p>`;
     try {
-      const f = await loadForecast(ll[0], ll[1]);
+      const f = await loadForecast(ll[0], ll[1], isUnit ? n.country.id : n.id);
       if (this.node !== n || this.tab !== 'weather') return;
       const c = f.current;
       const [label, icon] = describe(c.weather_code);
@@ -240,7 +240,7 @@ export class Panel {
       body.innerHTML = `
         <div class="wx-now">
           <div class="wx-icon">${icon}</div>
-          <div><div class="wx-temp">${deg(c.temperature_2m)}</div><div class="wx-label">${esc(label)} in ${esc(where)}${isUnit ? ' (centre)' : ''}</div></div>
+          <div><div class="wx-temp">${deg(c.temperature_2m)}</div><div class="wx-label">${esc(label)} in ${esc(f.snapshot && isUnit ? n.country.meta.capital || n.country.name : where)}${isUnit && !f.snapshot ? ' (centre)' : ''}</div></div>
         </div>
         <div class="grid">
           ${this.readout(t('feels'), deg(c.apparent_temperature))}
@@ -257,7 +257,7 @@ export class Panel {
             <span class="wx-hl">${deg(d.lo)} / ${deg(d.hi)}</span>
             <span class="muted">${d.p != null ? d.p + '%' : ''}</span>
           </div>`).join('')}</div>
-        <p class="src">Open-Meteo · capital coordinates from the World Bank</p>`;
+        <p class="src">${f.snapshot ? `Open-Meteo forecast for the capital, fetched ${esc(new Date(f.snapshot).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }))} (live weather is busy right now)` : 'Open-Meteo · capital coordinates from the World Bank'}</p>`;
     } catch (err) {
       if (this.node === n) body.innerHTML = `<p class="muted">Weather is unavailable right now (${esc(err.message)}).</p>`;
     }

@@ -4,6 +4,7 @@ import { weatherDuel } from './weatherDuel.js';
 import { account } from '../services/account.js';
 import { esc } from '../ui/format.js';
 import { t } from '../i18n/index.js';
+import { ll2v } from '../data/geo.js';
 
 export const GAMES = [foodGuesser, flagHunt, weatherDuel];
 
@@ -58,6 +59,10 @@ export class GameHost {
       label: (id, c, html) => app.labels.set('game:' + id, {
         anchor: (out) => app.globe.anchor(c, out, 0.05), html: `<div class="lbl-body">${html}</div>`, cls: 'callout', lead: 30,
       }),
+      /** A callout pinned to a spot on the ground (a town), not a whole country. */
+      labelAt: (id, lat, lng, html) => app.labels.set('game:' + id, {
+        anchor: (out) => ll2v(lat, lng, app.globe.topR(lng, lat) + 0.004, out), html: `<div class="lbl-body">${html}</div>`, cls: 'callout spot', lead: 30,
+      }),
       reset: () => {
         app.globe.clearMarks();
         app.globe.satellites.clearLinks();
@@ -69,7 +74,7 @@ export class GameHost {
     this.current.start();
   }
 
-  onCountry(c) { this.current?.onCountry(c); }
+  onCountry(c, point) { this.current?.onCountry(c, point); }
 
   stop(silent = false) {
     if (!this.current) return;

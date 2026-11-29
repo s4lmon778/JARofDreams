@@ -428,11 +428,17 @@ export class Globe {
     if (!p) return null;
     if (this.cutaway.on && this.cutaway.clips(p)) return null;
     const [lat, lng] = v2ll(p);
+    const v = this.viewAt(lat, lng);
+    return v ? { kind: 'country', view: v, country: v.c, point: p } : { kind: 'ocean', point: p };
+  }
+
+  /** The country view at a point on the ground, or null over the sea. */
+  viewAt(lat, lng) {
     for (const { v, box } of this.landBoxes) {
       if (lng < box[0] || lng > box[2] || lat < box[1] || lat > box[3]) continue;
-      if (geoContains(v.c.feature, [lng, lat])) return { kind: 'country', view: v, country: v.c, point: p };
+      if (geoContains(v.c.feature, [lng, lat])) return v;
     }
-    return { kind: 'ocean', point: p };
+    return null;
   }
 
   /** Hover glow for an official unit (state, county...) in the current breakdown. */
@@ -739,11 +745,8 @@ export class Globe {
     if (!this.riding && this.frameNo % this.satEvery === 0) this.fleet.update();
     const rideItem = this.riding && this.fleet.follow;
     if (rideItem?.info && rideItem.vel.lengthSq() > 1e-14) {
-      const p = rideItem.pos.clone().addScaledVector(rideItem.vel.clone().normalize(), 0.07);
-      const [la, ln] = v2ll(p);
-      let dl = ln - rideItem.info.lng;
-      if (dl > 180) dl -= 360; else if (dl < -180) dl += 360;
-      this.groundcam.update(rideItem.info, { lat: la - rideItem.info.lat, lng: dl });
+      const fwd = rideItem.vel.clone().normalize();
+      this.groundcam.update((d) => v2ll(rideItem.pos.clone().addScaledVector(fwd, d)));
     } else this.groundcam.update(null);
     this.cull();
     for (const v of this.views.values()) if (v.inView) v.update();

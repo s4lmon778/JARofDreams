@@ -11,8 +11,11 @@ async function getJSON(url) {
   return res.json();
 }
 
-/** A random dish whose cuisine maps to a country that is on the globe. */
-export async function randomDish(hasCountry, exclude = new Set()) {
+/**
+ * A random dish whose cuisine maps to a country that is on the globe. `prefer` picks dishes
+ * it likes (e.g. ones with a known home town) about half the time, when the cuisine has any.
+ */
+export async function randomDish(hasCountry, exclude = new Set(), prefer = null) {
   const pool = AREAS.filter((a) => a.cca3 && hasCountry(a.cca3));
   for (let tries = 0; tries < 8; tries++) {
     const area = pool[(Math.random() * pool.length) | 0];
@@ -22,8 +25,12 @@ export async function randomDish(hasCountry, exclude = new Set()) {
       list = json.meals || [];
       listCache.set(area.area, list);
     }
-    const options = list.filter((m) => !exclude.has(m.idMeal));
+    let options = list.filter((m) => !exclude.has(m.idMeal));
     if (!options.length) continue;
+    if (prefer && Math.random() < 0.5) {
+      const liked = options.filter((m) => prefer(m.strMeal, area.cca3));
+      if (liked.length) options = liked;
+    }
     const pick = options[(Math.random() * options.length) | 0];
     const detail = (await getJSON(`${API}lookup.php?i=${pick.idMeal}`)).meals?.[0] || {};
     const ingredients = [];

@@ -8,3 +8,4 @@ dist/
 teardown-out/
 public/news/desk.json
 public/sats/tle.json
+public/weather/now.json

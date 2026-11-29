@@ -117,6 +117,24 @@ export function nativeName(node) {
   return local && local !== shown ? local : null;
 }
 
+// ------------------------------------------------------------------ cities (Natural Earth places)
+let citiesPromise = null;
+/** World cities over ~200k people plus every capital, with names in many languages (lazy, ~160 KB). */
+export function loadCities() {
+  citiesPromise ||= fetch(`${import.meta.env.BASE_URL}places/cities.json`).then((r) => (r.ok ? r.json() : [])).catch(() => []);
+  return citiesPromise;
+}
+/** A city's name in the interface language. */
+export const cityName = (city) => city.l?.[current] || city.n;
+/** A city's name in its own country's language, when that differs from what's shown. */
+export function cityNative(city, country) {
+  const natives = country?.meta?.natives || [];
+  if (!natives.length || natives.some(([l]) => lang1(l) === current)) return null;
+  const pick = natives.find(([l]) => l !== 'eng') || natives[0];
+  const local = city.l?.[lang1(pick[0])];
+  return local && local !== cityName(city) ? local : null;
+}
+
 /** "Japan · 日本" style: interface name plus local name when they differ. */
 export function bothNames(node, sep = ' · ') {
   const n = nativeName(node);
