@@ -36,7 +36,7 @@ export class Tour {
 
   canRun() {
     const app = this.app;
-    if (app.mode !== 'explore' || app.modalOpen || app.cutawayOn || app.panel.node) return false;
+    if (app.mode !== 'explore' || app.modalOpen || app.cutawayOn || app.panel.node || app.satCard?.item || app.globe.riding) return false;
     const a = document.activeElement;
     if (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA')) return false;
     return this.quiet > (app.focus.level === 'world' ? IDLE_WORLD : IDLE_DEEP);

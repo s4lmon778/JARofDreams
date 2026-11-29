@@ -37,6 +37,8 @@
     </div>
     <div class="wxlegend" id="wxlegend"><div class="kicker">Loading live weather…</div></div>
 
+    <section class="satcard" id="satcard" hidden aria-live="polite"></section>
+    <div class="stats" id="stats"></div>
     <div class="tourpill" id="tourpill"><i></i>Auto tour · touch anything to take over</div>
 
     <div class="dock" id="dock" role="toolbar" aria-label="Globe tools">
@@ -52,6 +54,10 @@
         <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.8A7.2 7.2 0 1 0 17.2 10H10z" /><circle cx="10" cy="10" r="2.4" /></svg><span>Core</span></button>
       <button class="tool" data-act="weather" title="Live weather on every capital (W)">
         <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 15h8.5a3.5 3.5 0 0 0 .3-7A5 5 0 0 0 5.2 9.3 2.9 2.9 0 0 0 6 15z" /></svg><span>Weather</span></button>
+      <button class="tool on" data-act="night" title="Real day and night, with city lights (D)">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M15.5 12.6A6.5 6.5 0 0 1 7.4 4.5a6.5 6.5 0 1 0 8.1 8.1z" /></svg><span>Night</span></button>
+      <button class="tool" data-act="iss" title="Track the International Space Station (I)">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 10h14M8 7.5v5M12 7.5v5" /><rect x="2.5" y="5.5" width="4" height="9" rx=".6" /><rect x="13.5" y="5.5" width="4" height="9" rx=".6" /></svg><span>ISS</span></button>
       <button class="tool" data-act="news" title="News from many outlets for what's in focus (N)">
         <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 4.5h10v11h-8.5a1.5 1.5 0 0 1-1.5-1.5zM13.5 7.5h3v6.5a1.5 1.5 0 0 1-3 0" /><path d="M6 7.5h5M6 10h5M6 12.5h3" /></svg><span>News</span></button>
       <button class="tool" data-act="facts" title="Fun facts for what's in focus (F)">

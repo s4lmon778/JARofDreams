@@ -1,0 +1,95 @@
+{
+ "updated": "2026-11-29T02:30:25.640Z",
+ "sats": [
+  {
+   "id": 25544,
+   "name": "ISS",
+   "full": "International Space Station",
+   "kind": "station",
+   "note": "Crewed lab, continuously inhabited since 2000",
+   "l1": "1 25544U 98067A   26332.74969113  .00003918  00000+0  77536-4 0  9998",
+   "l2": "2 25544  51.6311 205.7007 0007413  74.9838 285.1970 15.49643845597264"
+  },
+  {
+   "id": 48274,
+   "name": "Tiangong",
+   "full": "Tiangong space station (Tianhe core)",
+   "kind": "station",
+   "note": "China's crewed space station",
+   "l1": "1 48274U 21035A   26332.64624117  .00014109  00000+0  17435-3 0  9990",
+   "l2": "2 48274  41.4709  42.5213 0009635 312.3085  47.6937 15.59805167318852"
+  },
+  {
+   "id": 20580,
+   "name": "Hubble",
+   "full": "Hubble Space Telescope",
+   "kind": "telescope",
+   "note": "Optical space telescope, launched 1990",
+   "l1": "1 20580U 90037B   26332.54198267  .00004355  00000+0  12776-3 0  9994",
+   "l2": "2 20580  28.4746  35.8377 0002305 167.0995 192.9660 15.32440471813790"
+  },
+  {
+   "id": 43013,
+   "name": "NOAA-20",
+   "full": "NOAA-20 (JPSS-1)",
+   "kind": "weather",
+   "note": "Polar weather satellite",
+   "l1": "1 43013U 17073A   26332.79683926  .00000045  00000+0  42093-4 0  9995",
+   "l2": "2 43013  98.7367 270.8639 0001578 114.6153 245.5187 14.19551715467828"
+  },
+  {
+   "id": 49260,
+   "name": "Landsat 9",
+   "full": "Landsat 9",
+   "kind": "earth",
+   "note": "Images all of Earth’s land every 16 days",
+   "l1": "1 49260U 21088A   26332.17989271  .00000137  00000+0  40427-4 0  9991",
+   "l2": "2 49260  98.2112  40.2110 0001076  94.3405 265.7916 14.57101436274880"
+  },
+  {
+   "id": 40697,
+   "name": "Sentinel-2A",
+   "full": "Copernicus Sentinel-2A",
+   "kind": "earth",
+   "note": "European land-imaging satellite",
+   "l1": "1 40697U 15028A   26332.82994426  .00000076  00000+0  45479-4 0  9997",
+   "l2": "2 40697  98.5655  45.2642 0001205  91.6300 268.5021 14.30820144597277"
+  },
+  {
+   "id": 25994,
+   "name": "Terra",
+   "full": "Terra (EOS AM-1)",
+   "kind": "earth",
+   "note": "NASA climate and land observer",
+   "l1": "1 25994U 99068A   26332.84915350  .00000166  00000+0  42598-4 0  9996",
+   "l2": "2 25994  97.9244  15.6837 0003563  79.5430 343.8267 14.61206178433651"
+  },
+  {
+   "id": 27424,
+   "name": "Aqua",
+   "full": "Aqua (EOS PM-1)",
+   "kind": "earth",
+   "note": "NASA water-cycle observer",
+   "l1": "1 27424U 02022A   26332.89658833  .00000363  00000+0  81706-4 0  9998",
+   "l2": "2 27424  98.4509 305.6770 0001494 101.9635 287.0665 14.62297748307348"
+  },
+  {
+   "id": 43873,
+   "name": "GPS III-1",
+   "full": "GPS III SV01 (NAVSTAR 77)",
+   "kind": "navigation",
+   "note": "Navigation, medium Earth orbit",
+   "l1": "1 43873U 18109A   26332.55105692  .00000005  00000+0  00000+0 0  9996",
+   "l2": "2 43873  55.7952  85.7065 0041728 197.8260 165.5499  2.00567116 58376"
+  },
+  {
+   "id": 41866,
+   "name": "GOES-16",
+   "full": "GOES-16 (GOES-East)",
+   "kind": "weather",
+   "note": "Geostationary weather watch over the Americas",
+   "l1": "1 41866U 16071A   26332.87160699 -.00000088  00000+0  00000+0 0  9997",
+   "l2": "2 41866   0.7465  83.4593 0002999 180.3689  13.0054  1.00270520 36756"
+  }
+ ]
+}

@@ -494,3 +494,54 @@ button.duel-opt:hover { border-color: var(--ink); }
 .lbl.flash .lbl-body b, .lbl.callout .lbl-body b { white-space: nowrap; }
 .news-t { display: block; color: var(--ink); text-decoration: none; }
 .news .tr { color: var(--accent-ink); }
+
+/* ---------------------------------------------------------------- stats corner */
+.help { bottom: 70px; }
+.stats { position: fixed; left: 16px; bottom: 18px; z-index: 5; font-family: var(--mono); font-size: 11px; }
+.st-pill {
+  display: flex; align-items: center; gap: 10px; padding: 6px 12px 6px 8px; border-radius: 14px;
+  background: var(--paper-glass); border: 1px solid var(--line); box-shadow: var(--shadow); backdrop-filter: blur(12px); color: var(--ink-2);
+}
+.st-pill canvas { width: 72px; height: 22px; display: block; }
+.st-fps b { font-size: 15px; font-variant-numeric: tabular-nums; }
+.st-fps b.good { color: #2f7d5b; }
+.st-fps b.ok { color: #b07810; }
+.st-fps b.bad { color: #d8431a; }
+.st-ms { color: var(--muted); font-variant-numeric: tabular-nums; }
+.st-body {
+  position: absolute; left: 0; bottom: calc(100% + 8px); width: 300px; padding: 12px 14px;
+  background: var(--paper-glass); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); backdrop-filter: blur(14px);
+}
+.st-body dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; }
+.st-body dt { color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; font-size: 10px; padding-top: 1px; }
+.st-body dd { margin: 0; color: var(--ink); font-variant-numeric: tabular-nums; }
+.st-gpu { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-q { display: flex; gap: 6px; margin-top: 10px; }
+.st-q .chip { text-transform: uppercase; font-family: var(--mono); font-size: 10px; letter-spacing: 0.06em; }
+
+/* ---------------------------------------------------------------- satellite card */
+.satcard {
+  position: fixed; left: 16px; top: 72px; width: min(320px, calc(100vw - 32px)); z-index: 6; padding: 14px 16px 12px;
+  background: var(--paper-glass); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); backdrop-filter: blur(14px);
+  transform: translateX(-16px); opacity: 0; transition: transform 0.2s var(--exit), opacity 0.2s var(--exit);
+}
+.satcard.open { transform: none; opacity: 1; transition: transform 0.5s var(--enter), opacity 0.35s var(--enter); }
+.sc-head { display: flex; justify-content: space-between; gap: 8px; }
+.sc-head h3 { margin: 2px 0 0; font-size: 22px; letter-spacing: -0.02em; }
+.sc-head .sub { font-size: 12px; color: var(--muted); }
+.sc-now { margin: 10px 0; font-size: 14px; }
+.sc-now b { color: var(--accent-ink); }
+.sc-note { font-size: 12px; color: var(--muted); margin: 8px 0 0; }
+.sc-warp { display: flex; align-items: center; gap: 6px; margin-top: 10px; }
+.sc-warp .kicker { margin-right: 4px; }
+.satcard .src { margin-top: 10px; }
+.lbl.sat .lbl-body.sattag {
+  font-family: var(--mono); font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; padding: 2px 6px; border-radius: 5px;
+  background: var(--ink); color: var(--paper); cursor: pointer; transform: translate(-50%, -14px);
+}
+.riding .help, .riding .crumbs, .riding #wxlegend { opacity: 0; pointer-events: none; }
+@media (max-width: 759px) {
+  .satcard { top: auto; bottom: 84px; }
+  .stats { display: none; }
+}
+.riding .lbl.sat { opacity: 0 !important; pointer-events: none !important; }

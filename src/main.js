@@ -18,6 +18,11 @@ import { account } from './services/account.js';
 import { loadIndicators } from './services/worldbank.js';
 import { loadGlobalWeather, describe } from './services/weather.js';
 import { loadDesk } from './services/news.js';
+import { loadSatellites } from './services/sats.js';
+import { terrainUniforms } from './globe/terrain.js';
+import { Stats } from './ui/stats.js';
+import { SatCard } from './ui/satcard.js';
+import { sim } from './util/simclock.js';
 
 const $ = (s) => document.querySelector(s);
 const size = (n) => (n.members ? n.members.length : 1);
@@ -30,6 +35,9 @@ class App {
     this.panel = new Panel($('#panel'), this);
     this.games = new GameHost(this);
     this.tour = new Tour(this);
+    this.satCard = new SatCard(this);
+    this.stats = new Stats(this);
+    this.nightOn = true;
     this.mode = 'explore';
     this.explode = 0.5;
     this.focus = { level: 'world', node: this.atlas.world, explode: this.explode };
@@ -59,6 +67,7 @@ class App {
     this.loadLive();
     this.loadWeather();
     loadDesk();
+    this.loadSats();
     account.init();
     this.refreshPins();
   }
@@ -166,6 +175,10 @@ class App {
     this.globe.on('click', (hit) => {
       if (this.cutawayOn) return;
       if (!hit || hit.kind === 'ocean') return;
+      if (hit.kind === 'sat') {
+        if (this.mode === 'explore') this.selectSat(hit.item);
+        return;
+      }
       if (hit.kind === 'bar') {
         const c = this.atlas.country(hit.entry.id);
         if (c && this.mode === 'explore') this.go(c);
@@ -177,7 +190,10 @@ class App {
     this.globe.on('hover', (hit, pos) => {
       if (!hit || !pos || hit.kind === 'ocean') { tip.classList.remove('on'); return; }
       let html = '';
-      if (hit.kind === 'bar') {
+      if (hit.kind === 'sat') {
+        const p = hit.item.info;
+        html = `<b>${esc(hit.item.sat.name)}</b> <span class="muted">${p ? Math.round(p.alt).toLocaleString('en-US') + ' km up' : ''}</span>`;
+      } else if (hit.kind === 'bar') {
         const e = hit.entry;
         if (this.mode === 'game') { tip.classList.remove('on'); return; }
         html = `<b>${esc(e.name)}</b> <span class="muted">${esc(e.place)}</span><br>${deg(e.temp)} ${describe(e.code)[1]} ${esc(describe(e.code)[0])} · ${Math.round(e.wind ?? 0)} km/h`;
@@ -254,6 +270,8 @@ class App {
       else if (act === 'games') this.openGames();
       else if (act === 'jar') this.openJar();
       else if (act === 'news') this.openTab('news');
+      else if (act === 'iss') this.selectSat(this.globe.fleet.items.find((i) => i.sat.id === 25544));
+      else if (act === 'night') this.setNight(!this.nightOn);
       else if (act === 'facts') this.openTab('facts');
     });
     $('#crumbs').addEventListener('click', (e) => {
@@ -264,6 +282,62 @@ class App {
       if (key.startsWith('pieces:')) return;
       this.goKey(key);
     });
+  }
+
+  // ------------------------------------------------------------ satellites
+  async loadSats() {
+    try {
+      this.satData = await loadSatellites();
+      this.globe.fleet.setSats(this.satData.sats);
+      for (const it of this.globe.fleet.items) {
+        if (it.sat.kind !== 'station') continue;
+        this.labels.set('sat:' + it.sat.id, {
+          anchor: (out) => out.copy(it.pos).multiplyScalar(1.02),
+          html: `<div class="lbl-body sattag">${esc(it.sat.name)}</div>`,
+          cls: 'tagged sat',
+          onClick: () => this.selectSat(it),
+        });
+      }
+    } catch (err) {
+      console.warn('Satellites unavailable', err);
+    }
+  }
+
+  selectSat(item) {
+    if (!item || this.mode !== 'explore') return;
+    this.globe.fleet.select(item);
+    this.satCard.show(item);
+    if (!this.globe.riding && item.info) {
+      const dir = item.pos.clone().normalize();
+      this.globe.flyTo(dir, Math.max(2.4, item.pos.length() * 2.1), 1.3);
+    }
+  }
+
+  closeSat() {
+    if (this.globe.riding) this.toggleRide();
+    this.globe.fleet.select(null);
+    this.satCard.hide();
+  }
+
+  toggleRide() {
+    const item = this.satCard.item;
+    if (this.globe.riding) {
+      this.globe.stopRide();
+      document.body.classList.remove('riding');
+    } else if (item) {
+      if (this.panel.node) { this.panel.hide(); this.globe.setInset(0, 0); }
+      if (this.cutawayOn) this.setCutaway(false);
+      this.globe.startRide(item);
+      document.body.classList.add('riding');
+      this.toast(`Riding with ${item.sat.name}. Try 60× time to watch day turn to night. Esc to get off.`);
+    }
+    this.satCard.render();
+  }
+
+  setNight(on) {
+    this.nightOn = on;
+    terrainUniforms.uNightOn.value = on ? 1 : 0;
+    document.querySelector('[data-act="night"]')?.classList.toggle('on', on);
   }
 
   /** Opens a panel tab for whatever is in focus — at world level, for the whole planet. */
@@ -463,6 +537,8 @@ class App {
       const typing = ['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName);
       if (e.key === 'Escape') {
         if (this.modalOpen) return this.closeModal();
+        if (this.globe.riding) return this.toggleRide();
+        if (this.satCard.item) return this.closeSat();
         if (typing) return document.activeElement.blur();
         if (this.cutawayOn) return this.setCutaway(false);
         if (this.mode === 'game') return this.games.stop();
@@ -474,6 +550,8 @@ class App {
       else if (e.key === 'g') this.openGames();
       else if (e.key === 'j') this.openJar();
       else if (e.key === 'n') this.openTab('news');
+      else if (e.key === 'i') this.selectSat(this.globe.fleet.items.find((x) => x.sat.id === 25544));
+      else if (e.key === 'd') this.setNight(!this.nightOn);
       else if (e.key === 'f') this.openTab('facts');
     });
     window.addEventListener('resize', () => {

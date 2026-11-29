@@ -3,8 +3,11 @@ import * as THREE from 'three';
 // Real Earth surface, from NASA imagery (public domain, via three-globe's example set):
 //   earth-color.jpg   Blue Marble with shaded relief and ocean-floor bathymetry
 //   earth-terrain.png R = land elevation (0..~8.8 km), G = water mask (255 = water)
-// The land blocks are raised by elevation, their tops wear the imagery with mountain
-// shading, their cut walls show strata, and the sea is coloured by real depth.
+//   earth-night.jpg   city lights at night
+// The imagery is read as data, not shown as-is: each texel is sorted into a small
+// palette of flat biome colours (forest, grass, savanna, desert, rock, snow) and the
+// sea into three depth bands. Relief comes from lighting the real elevation, and
+// the real sun position splits day from night, where city lights come on.
 
 export const ELEV_MAX_KM = 8.85;
 export const EXAG = 0.0021; // globe units per km of elevation (~11x true scale)
@@ -12,10 +15,13 @@ export const EXAG = 0.0021; // globe units per km of elevation (~11x true scale)
 export const terrainUniforms = {
   uColor: { value: null },
   uTerrain: { value: null },
+  uNightTex: { value: null },
   uTime: { value: 0 },
   uBump: { value: 5.5 },
   uExag: { value: EXAG * ELEV_MAX_KM },
   uTop: { value: 1.024 },
+  uSun: { value: new THREE.Vector3(0, 0, 1) },
+  uNightOn: { value: 1 },
 };
 
 function loadImage(url) {
@@ -28,22 +34,26 @@ function loadImage(url) {
   });
 }
 
+function texture(img, srgb) {
+  const t = new THREE.Texture(img);
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = THREE.RepeatWrapping;
+  t.anisotropy = 4;
+  t.needsUpdate = true;
+  return t;
+}
+
 /** Loads the textures and returns a CPU elevation sampler for the geometry. */
 export async function loadTerrain(base = import.meta.env.BASE_URL) {
-  const [colorImg, terrainImg] = await Promise.all([
+  const [colorImg, terrainImg, nightImg] = await Promise.all([
     loadImage(base + 'textures/earth-color.jpg'),
     loadImage(base + 'textures/earth-terrain.png'),
+    loadImage(base + 'textures/earth-night.jpg').catch(() => null),
   ]);
-  const color = new THREE.Texture(colorImg);
-  color.colorSpace = THREE.SRGBColorSpace;
-  color.wrapS = THREE.RepeatWrapping;
-  color.anisotropy = 8;
-  color.needsUpdate = true;
-  const terrain = new THREE.Texture(terrainImg);
-  terrain.wrapS = THREE.RepeatWrapping;
-  terrain.needsUpdate = true;
-  terrainUniforms.uColor.value = color;
-  terrainUniforms.uTerrain.value = terrain;
+  terrainUniforms.uColor.value = texture(colorImg, true);
+  terrainUniforms.uTerrain.value = texture(terrainImg, false);
+  terrainUniforms.uNightTex.value = nightImg ? texture(nightImg, false) : new THREE.DataTexture(new Uint8Array(4), 1, 1);
+  if (!nightImg) terrainUniforms.uNightTex.value.needsUpdate = true;
 
   const w = terrainImg.width, h = terrainImg.height;
   const canvas = document.createElement('canvas');
@@ -67,7 +77,12 @@ export async function loadTerrain(base = import.meta.env.BASE_URL) {
 }
 
 // ------------------------------------------------------------------ shaders
-const UV = /* glsl */ `
+const COMMON = /* glsl */ `
+  uniform sampler2D uColor; uniform sampler2D uTerrain; uniform sampler2D uNightTex;
+  uniform float uTime; uniform float uBump; uniform float uExag; uniform float uTop; uniform float uDim;
+  uniform vec3 uSun; uniform float uNightOn;
+  varying vec3 vObj; varying vec3 vEastV; varying vec3 vNorthV;
+
   vec2 jarUV(vec3 p) {
     vec3 d = normalize(p);
     float lat = asin(clamp(d.y, -1.0, 1.0));
@@ -77,7 +92,33 @@ const UV = /* glsl */ `
     float u = fwidth(u1) <= fwidth(u2) + 1e-6 ? u1 : u2;
     return vec2(u, lat / 3.14159265359 + 0.5);
   }
-  vec3 jarSat(vec3 c, float s) { float l = dot(c, vec3(0.299, 0.587, 0.114)); return mix(vec3(l), c, s); }
+  float jarLuma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
+
+  // The simple palette: imagery decides which biome, the palette decides the colour.
+  vec3 jarBiome(vec3 c, float el) {
+    float l = jarLuma(c);
+    float sat = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
+    float veg = smoothstep(-0.07, 0.03, c.g - c.r);
+    float dense = veg * smoothstep(0.30, 0.17, l);
+    float dryDark = (1.0 - veg) * smoothstep(0.36, 0.2, l);
+    vec3 col = mix(vec3(0.95, 0.80, 0.53), vec3(0.80, 0.77, 0.44), smoothstep(-0.16, -0.07, c.g - c.r)); // desert -> savanna
+    col = mix(col, vec3(0.45, 0.74, 0.34), veg);            // grassland
+    col = mix(col, vec3(0.17, 0.52, 0.27), dense);          // forest
+    col = mix(col, vec3(0.62, 0.55, 0.47), dryDark * 0.85); // bare rock
+    col = mix(col, vec3(0.60, 0.56, 0.52), smoothstep(0.36, 0.5, el) * 0.7); // high mountains
+    float snow = max(smoothstep(0.68, 0.8, l) * smoothstep(0.2, 0.08, sat), smoothstep(0.66, 0.78, el));
+    return mix(col, vec3(0.96, 0.97, 1.0), snow);
+  }
+  vec3 jarSea(float depthLuma) {
+    vec3 sea = mix(vec3(0.05, 0.28, 0.66), vec3(0.12, 0.50, 0.90), smoothstep(0.11, 0.14, depthLuma));
+    return mix(sea, vec3(0.30, 0.76, 0.93), smoothstep(0.26, 0.30, depthLuma));
+  }
+  float jarNight(vec3 p) { return uNightOn * smoothstep(0.06, -0.16, dot(normalize(p), uSun)); }
+  vec3 jarShadeNight(vec3 c, float n, vec3 p) {
+    float dusk = uNightOn * (1.0 - smoothstep(0.0, 0.14, abs(dot(normalize(p), uSun) + 0.02)));
+    c = mix(c, c * vec3(1.0, 0.72, 0.55), dusk * 0.5);
+    return mix(c, c * vec3(0.07, 0.09, 0.2), n);
+  }
 `;
 
 const VERT_HEAD = /* glsl */ `
@@ -94,6 +135,20 @@ const VERT_BODY = /* glsl */ `
   vNorthV = normalize(normalMatrix * jN);
 `;
 
+const BUMP = /* glsl */ `
+  {
+    vec2 jt = vec2(1.0 / 2048.0, 1.0 / 1024.0);
+    float eE = texture2D(uTerrain, juv + vec2(jt.x, 0.0)).r - texture2D(uTerrain, juv - vec2(jt.x, 0.0)).r;
+    float eN = texture2D(uTerrain, juv + vec2(0.0, jt.y)).r - texture2D(uTerrain, juv - vec2(0.0, jt.y)).r;
+    normal = normalize(normal - (eE * vEastV + eN * vNorthV) * uBump);
+  }`;
+
+const LIGHTS = /* glsl */ `#include <emissivemap_fragment>
+  {
+    float city = texture2D(uNightTex, juv).r;
+    totalEmissiveRadiance += vec3(1.0, 0.74, 0.38) * pow(city, 1.4) * jnight * 2.6 * (1.0 - uDim * 0.8);
+  }`;
+
 function patch(material, key, edit) {
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, terrainUniforms);
@@ -102,74 +157,62 @@ function patch(material, key, edit) {
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\n' + VERT_HEAD)
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + VERT_BODY);
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <common>',
-      `#include <common>
-       uniform sampler2D uColor; uniform sampler2D uTerrain; uniform float uTime; uniform float uBump; uniform float uExag; uniform float uTop; uniform float uDim;
-       ${VERT_HEAD}
-       ${UV}`,
-    );
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\n' + COMMON);
     edit(shader);
   };
   material.customProgramCacheKey = () => key;
 }
 
-/** Land tops: Blue Marble colour x the material tint, relief-shaded from elevation, snow on high peaks. */
+/** Land tops: biome palette from the imagery, relief-lit from elevation, dark with city lights at night. */
 export function patchTop(material) {
-  patch(material, 'jar-top', (shader) => {
+  patch(material, 'jar-top-2', (shader) => {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <color_fragment>', `#include <color_fragment>
         vec2 juv = jarUV(vObj);
-        vec3 jtex = texture2D(uColor, juv).rgb;
-        jtex = jarSat(jtex, 1.4) * 1.18;
         float jel = texture2D(uTerrain, juv).r;
-        jtex = mix(jtex, vec3(0.96, 0.97, 1.0), smoothstep(0.5, 0.68, jel) * 0.75);
-        jtex = mix(jtex, vec3(dot(jtex, vec3(0.299, 0.587, 0.114))) * 0.75 + 0.2, uDim * 0.85);
-        diffuseColor.rgb *= jtex;`)
-      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-        {
-          vec2 jt = vec2(1.0 / 2048.0, 1.0 / 1024.0);
-          float eE = texture2D(uTerrain, juv + vec2(jt.x, 0.0)).r - texture2D(uTerrain, juv - vec2(jt.x, 0.0)).r;
-          float eN = texture2D(uTerrain, juv + vec2(0.0, jt.y)).r - texture2D(uTerrain, juv - vec2(0.0, jt.y)).r;
-          normal = normalize(normal - (eE * vEastV + eN * vNorthV) * uBump);
-        }`);
+        vec3 jtex = jarBiome(texture2D(uColor, juv).rgb, jel);
+        jtex = mix(jtex, vec3(jarLuma(jtex)) * 0.75 + 0.2, uDim * 0.85);
+        float jnight = jarNight(vObj);
+        diffuseColor.rgb *= jarShadeNight(jtex, jnight, vObj);`)
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + BUMP)
+      .replace('#include <emissivemap_fragment>', LIGHTS);
   });
 }
 
 /** Cut walls: a turf edge, then soil, then banded rock, measured down from the real surface height. */
 export function patchSide(material) {
-  patch(material, 'jar-side', (shader) => {
+  patch(material, 'jar-side-2', (shader) => {
     shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
       vec2 juv = jarUV(vObj);
       float jel = texture2D(uTerrain, juv).r;
       float jtop = uTop + jel * uExag;
       float jd = jtop - length(vObj);
-      float band = sin(length(vObj) * 1900.0) * 0.5 + 0.5;
-      vec3 turf = mix(vec3(0.30, 0.62, 0.22), vec3(0.93, 0.94, 0.97), smoothstep(0.5, 0.68, jel));
-      vec3 soil = mix(vec3(0.50, 0.33, 0.19), vec3(0.42, 0.27, 0.16), band);
-      vec3 rock = mix(vec3(0.46, 0.43, 0.40), vec3(0.36, 0.33, 0.31), band);
-      vec3 deep = vec3(0.28, 0.25, 0.24);
+      float band = step(0.5, fract(length(vObj) * 300.0));
+      vec3 turf = mix(vec3(0.36, 0.66, 0.30), vec3(0.95, 0.96, 0.98), smoothstep(0.66, 0.78, jel));
+      vec3 soil = mix(vec3(0.56, 0.38, 0.22), vec3(0.49, 0.32, 0.19), band);
+      vec3 rock = mix(vec3(0.55, 0.51, 0.47), vec3(0.47, 0.43, 0.40), band);
+      vec3 deep = vec3(0.36, 0.32, 0.30);
       vec3 strata = jd < 0.0035 ? turf : jd < 0.016 ? soil : jd < 0.04 ? rock : deep;
-      strata = mix(strata, vec3(dot(strata, vec3(0.299, 0.587, 0.114))) * 0.8 + 0.18, uDim * 0.8);
-      diffuseColor.rgb *= strata;`);
+      strata = mix(strata, vec3(jarLuma(strata)) * 0.8 + 0.18, uDim * 0.8);
+      diffuseColor.rgb *= jarShadeNight(strata, jarNight(vObj) * 0.8, vObj);`);
   });
 }
 
-/** Sea: depth read from the Blue Marble bathymetry, mapped to a bright ramp, with moving glints. */
+/** Sea: three depth bands read from the bathymetry, islands in the land palette, swell and night. */
 export function patchOcean(material) {
-  patch(material, 'jar-ocean', (shader) => {
+  patch(material, 'jar-ocean-2', (shader) => {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <color_fragment>', `#include <color_fragment>
         vec2 juv = jarUV(vObj);
-        vec3 jtex = texture2D(uColor, juv).rgb;
-        float jwater = texture2D(uTerrain, juv).g;
-        float jl = dot(jtex, vec3(0.2, 0.3, 0.5));
-        vec3 sea = mix(vec3(0.02, 0.17, 0.48), vec3(0.08, 0.45, 0.90), smoothstep(0.04, 0.2, jl));
-        sea = mix(sea, vec3(0.12, 0.64, 0.84), smoothstep(0.24, 0.5, jl));
-        vec3 isle = jarSat(jtex, 1.35) * 1.15;
-        diffuseColor.rgb *= mix(isle, sea, smoothstep(0.35, 0.65, jwater));`)
+        vec3 jraw = texture2D(uColor, juv).rgb;
+        vec4 jter = texture2D(uTerrain, juv);
+        float jwater = smoothstep(0.35, 0.65, jter.g);
+        vec3 sea = jarSea(dot(jraw, vec3(0.2, 0.3, 0.5)));
+        vec3 isle = jarBiome(jraw, jter.r);
+        float jnight = jarNight(vObj);
+        diffuseColor.rgb *= jarShadeNight(mix(isle, sea, jwater), jnight, vObj);`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-        roughnessFactor = mix(0.85, 0.42, smoothstep(0.35, 0.65, jwater));`)
+        roughnessFactor = mix(mix(0.85, 0.42, jwater), 1.0, jnight);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         {
           // Two crossing swells at unrelated scales, so no grid pattern shows up close.
@@ -178,7 +221,8 @@ export function patchOcean(material) {
           vec2 w = vec2(
             sin(q.x * 1.73 + q.z * 0.61 + t * 0.9) + 0.6 * sin(q.y * 3.71 - q.x * 1.3 - t * 0.7),
             sin(q.z * 1.91 - q.x * 0.43 - t * 0.8) + 0.6 * sin(q.y * 2.83 + q.z * 2.2 + t * 1.1));
-          normal = normalize(normal + (w.x * vEastV + w.y * vNorthV) * 0.012 * smoothstep(0.35, 0.65, jwater));
-        }`);
+          normal = normalize(normal + (w.x * vEastV + w.y * vNorthV) * 0.012 * jwater * (1.0 - jnight));
+        }`)
+      .replace('#include <emissivemap_fragment>', LIGHTS.replace('(1.0 - uDim * 0.8)', '(1.0 - jwater)'));
   });
 }

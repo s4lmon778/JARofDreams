@@ -7,3 +7,4 @@ dist/
 .DS_Store
 teardown-out/
 public/news/desk.json
+public/sats/tle.json

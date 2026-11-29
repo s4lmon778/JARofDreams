@@ -9,6 +9,8 @@ import { Satellites } from './satellites.js';
 import { WeatherLayer } from './weatherLayer.js';
 import { Cutaway } from './cutaway.js';
 import { EXAG, terrainUniforms, patchTop, patchSide, patchOcean } from './terrain.js';
+import { Fleet } from './fleet.js';
+import { sim, subsolar } from '../util/simclock.js';
 
 // With real imagery on the land, these are tint multipliers: white shows the Earth as it is.
 export const PALETTE = {
@@ -108,8 +110,14 @@ class CountryView {
     // A closed block: walls, underside and a top that rises with the real terrain.
     const top = this.globe.topR;
     const geo = new ConicPolygonGeometry(shape.coords, R_BOTTOM, top, true, true, true, CURVE_RES);
-    const mesh = new THREE.Mesh(geo, [this.side, this.side, topMat]);
-    mesh.castShadow = true;
+    const g = geo.groups;
+    if (g.length === 3 && g[0].start + g[0].count === g[1].start) {
+      geo.clearGroups();
+      geo.addGroup(g[0].start, g[0].count + g[1].count, 0);
+      geo.addGroup(g[2].start, g[2].count, 1);
+    }
+    const mesh = new THREE.Mesh(geo, [this.side, topMat]);
+    mesh.castShadow = false;
     mesh.receiveShadow = true;
     mesh.userData.view = this;
     const line = new THREE.LineSegments(ringSegments(shape.coords, (lng, lat) => top(lng, lat) + 0.0009), this.line);
@@ -166,6 +174,13 @@ class CountryView {
     this.side.color.copy(PALETTE.side).lerp(PALETTE.ghostSide, dim).lerp(PALETTE.accent, 0.35 * pulse + (kind === 'answer' ? 0.4 : 0) * mark);
     this.line.color.copy(PALETTE.ink).lerp(PALETTE.accent, Math.max(accent, kind === 'answer' ? mark : 0));
     this.line.opacity = 0.42 * (1 - 0.72 * dim) + 0.5 * accent;
+
+    const caster = lift > 0.006 || this.spread.v > 0.01;
+    if (caster !== this.caster) {
+      this.caster = caster;
+      for (const p of this.lands) p.mesh.castShadow = caster;
+      for (const p of this.tiles || []) p.mesh.castShadow = caster;
+    }
 
     const s = this.spread.step();
     const set = this.tilesGroup?.visible ? this.tiles : this.lands;
@@ -255,6 +270,10 @@ export class Globe {
     });
 
     this.satellites = new Satellites(this);
+    this.fleet = new Fleet(this);
+    this.riding = null;
+    this.quality = 'auto';
+    this.stats = { culled: 0, visible: 0 };
     this.weather = new WeatherLayer(this);
     this.cutaway = new Cutaway(this);
 
@@ -307,9 +326,11 @@ export class Globe {
       const bar = this.weather.pick(this.raycaster);
       if (bar) return { kind: 'bar', ...bar };
     }
+    const sat = this.fleet.pick(this.raycaster);
+    if (sat) return { kind: 'sat', item: sat };
     const hits = this.raycaster.intersectObjects(this.pickables, false);
     for (const h of hits) {
-      if (!h.object.parent.parent.visible) continue;
+      if (!h.object.parent.parent.visible || !h.object.userData.view.group.visible) continue;
       if (this.cutaway.on && this.cutaway.clips(h.point)) continue;
       return { kind: 'country', view: h.object.userData.view, country: h.object.userData.view.c, point: h.point };
     }
@@ -491,7 +512,7 @@ export class Globe {
   start() {
     let last = performance.now();
     const loop = (now) => {
-      const dt = Math.min(0.05, (now - last) / 1000);
+      const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
       clock.dt = dt;
       clock.t += dt;
@@ -507,7 +528,13 @@ export class Globe {
     this.insetY.step();
     if (Math.abs(this.inset.v + this.insetY.v * 1000 - this.lastInset) > 0.1) this.applyView();
 
-    if (this.flight) {
+    if (this.riding) {
+      // Ride-along: ease the camera onto the satellite, then stay with it.
+      // Real-time ease onto the satellite (not frame-count based, so slow GPUs arrive on time).
+      const k = Math.min(1, (performance.now() - this.riding.t0) / 1400);
+      this.fleet.update();
+      this.fleet.rideCamera(this.camera, k < 1 ? 1 - Math.exp(-dt * 5) : 1);
+    } else if (this.flight) {
       const f = this.flight;
       const k = clamp((clock.t - f.t0) / f.dur, 0, 1);
       const e = EASE.move(k);
@@ -534,12 +561,79 @@ export class Globe {
     }
 
     terrainUniforms.uTime.value = clock.t;
-    for (const v of this.views.values()) v.update();
+    const sun = subsolar(sim.now());
+    ll2v(sun.lat, sun.lng, 1, terrainUniforms.uSun.value);
+    if (!this.riding) this.fleet.update();
+    this.cull();
+    for (const v of this.views.values()) if (v.group.visible) v.update();
     this.satellites.update(dt);
     this.weather.update(dt);
     this.cutaway.update(dt);
     this.emit('frame', dt);
     this.renderer.render(this.scene, this.camera);
+  }
+
+  /**
+   * Horizon culling: the far side of the planet is hidden behind the ocean sphere, so
+   * skip drawing it. Typically halves the draw calls; close up (riding a satellite) far more.
+   */
+  cull() {
+    const cam = this.camera.position;
+    const d = cam.length();
+    const camDir = _a.copy(cam).normalize();
+    const horizon = Math.acos(Math.min(1, 1.05 / d));
+    let vis = 0;
+    for (const v of this.views.values()) {
+      const lifted = v.lift.v > 0.05 || v.spread.v > 0.05 || v.mark.v > 0.05;
+      const ang = Math.acos(clamp(camDir.dot(v.c.dir), -1, 1));
+      const show = this.cutaway.on || ang < horizon + v.c.angRadius + (lifted ? 0.5 : 0.12);
+      if (show !== v.group.visible) {
+        v.group.visible = show;
+        if (show) v.update();
+      }
+      if (show) vis++;
+    }
+    this.stats.visible = vis;
+    this.stats.culled = this.views.size - vis;
+  }
+
+  startRide(item) {
+    this.fleet.follow = item;
+    this.riding = { t0: performance.now() };
+    this.fleet.tether.visible = false;
+    this.flight = null;
+    this.controls.enabled = false;
+    this.controls.autoRotate = false;
+  }
+
+  stopRide() {
+    if (!this.riding) return;
+    this.riding = null;
+    this.fleet.follow = null;
+    this.fleet.tether.visible = !!this.fleet.selected;
+    this.camera.up.set(0, 1, 0);
+    const dir = this.camera.position.clone().normalize();
+    this.camera.position.copy(dir).multiplyScalar(2.2);
+    this.camera.lookAt(0, 0, 0);
+    this.controls.enabled = true;
+    this.controls.update();
+    this.flyTo(dir, 3.2, 1.2);
+  }
+
+  /** 'auto' adapts to the GPU; 'high' keeps shadows and full resolution; 'low' drops both. */
+  setQuality(mode) {
+    this.quality = mode;
+    const high = mode !== 'low';
+    this.setShadows(high);
+    this.renderer.setPixelRatio(mode === 'low' ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+    this.resize();
+  }
+
+  setShadows(on) {
+    if (this.renderer.shadowMap.enabled === on) return;
+    this.renderer.shadowMap.enabled = on;
+    this.key.castShadow = on;
+    this.scene.traverse((o) => { if (o.material) [].concat(o.material).forEach((m) => (m.needsUpdate = true)); });
   }
 
   /** Quality tier: drop the pixel ratio when an integrated GPU can't keep up. */
@@ -548,12 +642,10 @@ export class Globe {
     if (this.frameTimes.length < 90) return;
     const avg = this.frameTimes.reduce((a, b) => a + b, 0) / this.frameTimes.length;
     this.frameTimes.length = 0;
-    if (this.lockQuality || avg <= 1 / 38) return;
+    if (this.lockQuality || this.quality !== 'auto' || avg <= 1 / 38) return;
     // First drop the soft shadows, then the pixel ratio.
     if (this.renderer.shadowMap.enabled) {
-      this.renderer.shadowMap.enabled = false;
-      this.key.castShadow = false;
-      this.scene.traverse((o) => { if (o.material) [].concat(o.material).forEach((m) => (m.needsUpdate = true)); });
+      this.setShadows(false);
       return;
     }
     const pr = this.renderer.getPixelRatio();

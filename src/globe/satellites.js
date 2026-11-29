@@ -145,27 +145,6 @@ export class Satellites {
     this.pool = globe.atlas.countries.filter((c) => c.area > 60000 || c.lands.length > 3);
     this.comets = Array.from({ length: 6 }, (_, i) => new Comet(this, i % 3 === 0 ? ACCENT : INK));
 
-    // One satellite always in orbit, so the page is never dead still.
-    const orbitR = 1.52;
-    const ring = [];
-    for (let i = 0; i <= 160; i++) {
-      const a = (i / 160) * Math.PI * 2;
-      ring.push(new THREE.Vector3(Math.cos(a) * orbitR, 0, Math.sin(a) * orbitR));
-    }
-    this.orbit = new THREE.Group();
-    this.orbit.rotation.set(0.9, 0.2, 0.35);
-    const ringLine = new THREE.Line(
-      new THREE.BufferGeometry().setFromPoints(ring),
-      new THREE.LineDashedMaterial({ color: INK, transparent: true, opacity: 0.16, dashSize: 0.03, gapSize: 0.03 }),
-    );
-    ringLine.computeLineDistances();
-    ringLine.raycast = () => {};
-    this.orbiter = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.01, 0.01), new THREE.MeshStandardMaterial({ color: INK, roughness: 0.6 }));
-    const panel = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.002, 0.016), new THREE.MeshStandardMaterial({ color: '#3C5A73', roughness: 0.5 }));
-    this.orbiter.add(panel);
-    this.orbit.add(ringLine, this.orbiter);
-    this.orbitR = orbitR;
-    globe.root.add(this.orbit);
   }
 
   onLand(fn) { this.handlers.push(fn); }
@@ -241,8 +220,5 @@ export class Satellites {
       const k = clamp((clock.t - l.t0) / 1.1, 0, 1);
       l.mat.dashSize = l.len * (1 - (1 - k) ** 3) + 1e-4;
     }
-    const a = clock.t * 0.16;
-    this.orbiter.position.set(Math.cos(a) * this.orbitR, 0, Math.sin(a) * this.orbitR);
-    this.orbiter.rotation.y = -a;
   }
 }

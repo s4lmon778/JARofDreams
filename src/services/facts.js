@@ -14,7 +14,7 @@ const ord = (n) => { const s = ['th', 'st', 'nd', 'rd'], v = n % 100; return n +
 const pick = (list, f) => list.reduce((best, c) => (f(c) != null && (best == null || f(c) > f(best)) ? c : best), null);
 const fact = (icon, html, src) => ({ icon, html, src, text: html.replace(/<[^>]+>/g, '') });
 
-function oceanAt(lat, lng) {
+export function oceanAt(lat, lng) {
   if (lat < -58) return 'Southern Ocean';
   if (lat > 68) return 'Arctic Ocean';
   if (lng > 20 && lng < 120 && lat < 28) return 'Indian Ocean';
