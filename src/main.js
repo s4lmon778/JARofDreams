@@ -388,6 +388,18 @@ class App {
 
   // ------------------------------------------------------------ dock
   bindDock() {
+    const hoverEl = $('#hoverAmt');
+    const setHover = (v) => {
+      this.globe.hoverAmt = v / 100;
+      this.globe.hoverLift = (v / 100) * 0.05;
+      hoverEl.value = v;
+      $('#hoverVal').textContent = v + '%';
+    };
+    try { const saved = localStorage.getItem('jar.hover'); if (saved !== null) setHover(+saved); } catch { /* ignore */ }
+    hoverEl.addEventListener('input', () => {
+      setHover(+hoverEl.value);
+      try { localStorage.setItem('jar.hover', hoverEl.value); } catch { /* ignore */ }
+    });
     const slider = $('#explode');
     slider.addEventListener('input', () => {
       this.explode = slider.value / 100;

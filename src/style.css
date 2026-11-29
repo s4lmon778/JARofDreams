@@ -593,3 +593,18 @@ body.busy, body.busy canvas { cursor: progress !important; }
 .tool span { white-space: nowrap; }
 [dir='rtl'] .ro-v, [dir='rtl'] .row-v, [dir='rtl'] .bar-v, [dir='rtl'] .wx-hl { direction: ltr; unicode-bidi: isolate; }
 [dir='rtl'] .ro-v { text-align: right; }
+
+/* ---------------------------------------------------------------- lighter labels, decluttered */
+.lbl.crowd { opacity: 0 !important; pointer-events: none !important; }
+.lbl-body.tag {
+  background: rgba(252, 247, 232, 0.58) !important;
+  box-shadow: 0 0 0 1px rgba(70, 55, 30, 0.16) !important;
+  color: rgba(31, 35, 40, 0.92) !important;
+  font-size: 10.5px !important; font-weight: 600; padding: 2px 6px !important;
+  text-shadow: 0 0 3px rgba(252, 247, 232, 0.95), 0 0 1px rgba(252, 247, 232, 0.95);
+}
+.lbl-body.tag b { font-weight: 600; }
+.lbl-body .nat { font-size: 10px; opacity: 0.8; }
+.lbl-body.tag:hover { background: rgba(252, 247, 232, 0.95) !important; box-shadow: 0 0 0 1px rgba(70, 55, 30, 0.4) !important; }
+.lbl.callout .lbl-body, .lbl.flash .lbl-body { background: rgba(252, 247, 232, 0.86); }
+.dock .explode + .explode { min-width: 130px; }

@@ -197,7 +197,7 @@ class CountryView {
     const tint = this.tint.step();
     const kind = this.markKind;
 
-    const lift = this.lift.step() + 0.01 * hover + (kind === 'guess' ? 0.03 : 0.07) * mark + 0.04 * pulse;
+    const lift = this.lift.step() + this.globe.hoverLift * hover + (kind === 'guess' ? 0.03 : 0.07) * mark + 0.04 * pulse;
     this.group.position.set(this.ox.step(), this.oy.step(), this.oz.step()).addScaledVector(this.c.dir, lift);
     const offs = Math.abs(this.ox.v) + Math.abs(this.oy.v) + Math.abs(this.oz.v);
     const admin = this.globe.adminCountry === this.c;
@@ -258,6 +258,9 @@ export class Globe {
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.casters = 0;
+    // How far a region pops up under the cursor (set from the Hover slider).
+    this.hoverAmt = 0.4;
+    this.hoverLift = 0.4 * 0.05;
     renderer.setClearColor(0x000000, 0);
     container.appendChild(renderer.domElement);
     this.renderer = renderer;

@@ -97,6 +97,7 @@ const ROWS = {
   nPeople: ['{n} people', '{n}人', '{n} personas', '{n} लोग', '{n} نسمة', '{n} pessoas', '{n} habitants', '{n} чел.', '{n}人', '{n} Menschen'],
   tapAgainCountry: ['tap again for its official divisions', '再次点击查看官方行政区', 'toca de nuevo para ver sus divisiones', 'आधिकारिक प्रभागों के लिए फिर टैप करें', 'انقر مجددًا للتقسيمات الرسمية', 'toque de novo para ver as divisões', 'touchez encore pour ses divisions', 'нажмите ещё раз для деления', 'もう一度タップで行政区分', 'erneut tippen für Verwaltungseinheiten'],
   tapAgainUnit: ['tap again to break it down', '再次点击继续拆分', 'toca de nuevo para dividir', 'विभाजित करने के लिए फिर टैप करें', 'انقر مجددًا للتقسيم', 'toque de novo para dividir', 'touchez encore pour diviser', 'нажмите ещё раз, чтобы разделить', 'もう一度タップで分割', 'erneut tippen zum Zerlegen'],
+  hover: ['Hover', '悬停', 'Al pasar', 'होवर', 'التمرير', 'Ao passar', 'Survol', 'Наведение', 'ホバー', 'Hover'],
   close: ['Close', '关闭', 'Cerrar', 'बंद करें', 'إغلاق', 'Fechar', 'Fermer', 'Закрыть', '閉じる', 'Schließen'],
   mainlandIslands: ['mainland and islands', '本土与岛屿', 'continente e islas', 'मुख्य भूमि और द्वीप', 'البر والجزر', 'continente e ilhas', 'continent et îles', 'материк и острова', '本土と島々', 'Festland und Inseln'],
   oneLandmass: ['one landmass', '单一陆块', 'una sola masa de tierra', 'एक भूखंड', 'كتلة أرضية واحدة', 'uma só massa de terra', 'un seul bloc', 'единый массив', '1つの陸地', 'eine Landmasse'],

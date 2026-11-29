@@ -41,6 +41,7 @@ function outline(rings, topR) {
 /** One official unit (a state, a county...) drawn as its own terrain block. */
 class UnitPiece {
   constructor(globe, layer, u, wash) {
+    this.globe = globe;
     this.u = u;
     this.wash = wash;
     this.group = new THREE.Group();
@@ -99,7 +100,7 @@ class UnitPiece {
 
   update() {
     if (!this.shown) return;
-    const lift = this.lift.step() + this.hover.step() * this.liftUnit * 0.25;
+    const lift = this.lift.step() + this.hover.step() * this.liftUnit * this.globe.hoverAmt * 1.4;
     const s = this.spread.step();
     this.group.position.copy(this.pushVec).multiplyScalar(s).addScaledVector(this.u.dir, lift);
     const dim = this.dim.step();
