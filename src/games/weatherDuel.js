@@ -1,10 +1,12 @@
 import { esc, deg } from '../ui/format.js';
+import { t } from '../i18n/index.js';
 import { describe } from '../services/weather.js';
 import { frameCountries, shell, shuffle } from './common.js';
 
 /** Two capitals rise out of the globe. Which one is warmer right now? */
 export const weatherDuel = {
   id: 'duel',
+  titleKey: 'duelTitle',
   title: 'Weather Duel',
   blurb: 'Two capitals lift off the globe. Pick the one that is warmer right now, using live Open-Meteo data. Keep the streak going.',
   icon: '🌡',
@@ -53,7 +55,7 @@ class DuelGame {
       body = `<p>Live weather hasn't loaded yet.</p><button class="btn" data-act="retry">Try again</button>`;
     } else if (this.phase === 'guess') {
       body = `
-        <h3>Which capital is warmer right now?</h3>
+        <h3>${t('warmer')}</h3>
         <div class="duel">${this.options.map((c, i) => `
           <button class="duel-opt" data-act="pick" data-i="${i}"><span class="duel-k">${'AB'[i]}</span><b>${esc(c.meta.capital || c.name)}</b><span>${c.meta.flag || ''} ${esc(c.name)}</span></button>`).join('')}
         </div>
@@ -66,10 +68,10 @@ class DuelGame {
         <div class="g-result ${this.correct ? 'win' : ''}">${this.correct ? 'Correct — streak ' + this.streak : 'Not this time'}</div>
         ${this.phase === 'done'
           ? `<p>${this.newBest ? '<b class="accent-t">New best streak!</b>' : `Best streak: ${this.ctx.best(weatherDuel.id)}`}</p>
-             <div class="g-actions"><button class="btn accent" data-act="again">Play again</button><button class="btn ghost" data-act="quit">Back to the globe</button></div>`
+             <div class="g-actions"><button class="btn accent" data-act="again">${t('playAgain')}</button><button class="btn ghost" data-act="quit">${t('backGlobe')}</button></div>`
           : `<div class="g-actions"><button class="btn accent" data-act="next">Next duel</button></div>`}`;
     }
-    this.ctx.render(shell({ title: weatherDuel.title, score: this.streak, best: this.ctx.best(weatherDuel.id), body }));
+    this.ctx.render(shell({ title: t('duelTitle'), score: this.streak, best: this.ctx.best(weatherDuel.id), body }));
   }
 
   onAction(act, el) {

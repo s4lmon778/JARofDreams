@@ -3,6 +3,7 @@ import { flagHunt } from './flagHunt.js';
 import { weatherDuel } from './weatherDuel.js';
 import { account } from '../services/account.js';
 import { esc } from '../ui/format.js';
+import { t } from '../i18n/index.js';
 
 export const GAMES = [foodGuesser, flagHunt, weatherDuel];
 
@@ -23,12 +24,12 @@ export class GameHost {
 
   menuHTML() {
     return `
-      <h2>Games</h2>
-      <p class="muted">Every game is played on the globe. Best scores save to your jar${account.mode === 'cloud' ? ' and your account' : ''}.</p>
+      <h2>${t('games')}</h2>
+      <p class="muted">${t('gamesIntro')}</p>
       <div class="gmenu">${GAMES.map((g) => `
         <button class="gm" data-game="${g.id}">
           <span class="gm-i">${g.icon}</span>
-          <span class="gm-t"><b>${esc(g.title)}</b><span>${esc(g.blurb)}</span></span>
+          <span class="gm-t"><b>${esc(t(g.titleKey) || g.title)}</b><span>${esc(g.blurb)}</span></span>
           <span class="gm-b">${account.best(g.id) ? 'best ' + account.best(g.id).toLocaleString('en-US') : 'new'}</span>
         </button>`).join('')}
       </div>`;

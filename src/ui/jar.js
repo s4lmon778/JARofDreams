@@ -1,5 +1,6 @@
 import { account, uid } from '../services/account.js';
 import { esc, timeAgo } from './format.js';
+import { t, placeName } from '../i18n/index.js';
 
 const TEMPLATES = ['Friends here', 'Places to visit', 'Foods to try', 'Phrases to learn', 'Memories'];
 
@@ -14,24 +15,24 @@ export function renderJar(root, node, { onChange } = {}) {
 
   const draw = () => {
     const p = account.place(key) || { notes: [], lists: [] };
-    const where = account.mode === 'cloud' ? `Synced to your ${esc(account.user.provider || '')} account` : 'Saved in this browser · sign in to sync';
+    const where = account.mode === 'cloud' ? `Synced to your ${esc(account.user.provider || '')} account` : t('savedBrowser');
     root.innerHTML = `
       <div class="jar">
         <p class="jar-where"><span class="dot ${account.mode === 'cloud' ? 'on' : ''}"></span>${where}</p>
         <section class="jar-sec">
-          <h4>Lists</h4>
+          <h4>${t('lists')}</h4>
           <div class="jar-lists">${p.lists.map(listHTML).join('') || '<p class="muted">No lists yet. Start one for the people and things you keep here.</p>'}</div>
           <form class="jar-newlist" data-form="newlist">
             <input name="title" maxlength="60" placeholder="New list, e.g. Friends in ${esc(name)}" aria-label="New list name" />
-            <button class="btn sm" type="submit">Add list</button>
+            <button class="btn sm" type="submit">${t('addList')}</button>
           </form>
           <div class="chips">${TEMPLATES.map((t) => `<button class="chip" data-act="tpl" data-title="${esc(t)}">+ ${esc(t)}</button>`).join('')}</div>
         </section>
         <section class="jar-sec">
-          <h4>Notes</h4>
+          <h4>${t('notes')}</h4>
           <form class="jar-newnote" data-form="newnote">
             <textarea name="text" rows="2" maxlength="2000" placeholder="Write something about ${esc(name)}…" aria-label="New note"></textarea>
-            <button class="btn sm" type="submit">Add note</button>
+            <button class="btn sm" type="submit">${t('addNote')}</button>
           </form>
           <div class="jar-notes">${p.notes.slice().sort((a, b) => b.at - a.at).map(noteHTML).join('')}</div>
         </section>
@@ -56,7 +57,7 @@ export function renderJar(root, node, { onChange } = {}) {
       <form class="jlist-add" data-form="additem">
         <input name="text" maxlength="120" placeholder="Add a name or item" aria-label="Add item" />
         <input name="detail" maxlength="160" placeholder="detail (optional)" aria-label="Item detail" />
-        <button class="btn sm ghost" type="submit">Add</button>
+        <button class="btn sm ghost" type="submit">${t('add')}</button>
       </form>
     </div>`;
 

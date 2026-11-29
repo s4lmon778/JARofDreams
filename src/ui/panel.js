@@ -7,11 +7,12 @@ import { deskFor, gdeltFor, wikiFor, loadDesk, deskInfo } from '../services/news
 import { computedFacts, wikidataFacts, wikipediaSummary } from '../services/facts.js';
 import { account, uid } from '../services/account.js';
 import { nextLevel, levelLabel, unitLabel } from '../services/admin.js';
+import { t, placeName, nativeName, levelName } from '../i18n/index.js';
 
-const TABS = [['overview', 'Overview'], ['weather', 'Weather'], ['news', 'News'], ['facts', 'Facts'], ['jar', 'Jar']];
+const TABS = [['overview', 'tabOverview'], ['weather', 'weather'], ['news', 'news'], ['facts', 'facts'], ['jar', 'tabJar']];
 const NEWS_KIND = { gdelt: 'Local press', desk: 'News desk', wiki: 'Wikipedia' };
 
-const KIND = { world: 'Planet', region: 'Region', subregion: 'Subregion', country: 'Country', pieces: 'Pieces' };
+const KIND = { world: 'kindPlanet', region: 'kindRegion', subregion: 'kindSubregion', country: 'kindCountry', pieces: 'kindPieces' };
 
 const tempChip = (t) => (Number.isFinite(t) ? `<span class="tchip" style="--t:#${tempColor(t).getHexString()}">${deg(t)}</span>` : '');
 
@@ -55,22 +56,22 @@ export class Panel {
     const level = this.level;
     const kicker = n.kind === 'unit'
       ? `${esc(unitLabel(n.level))} · ${esc(n.parent.name)}`
-      : n.kind === 'country' && level === 'parts' ? `Country · ${esc(levelLabel(n.childLevel))}`
+      : n.kind === 'country' && level === 'parts' ? `Country · ${esc(levelName(n.childLevel))}`
       : n.kind === 'country'
-      ? `${KIND[level]} · ${esc(n.subregion)}`
-      : n.kind === 'subregion' ? `Subregion · ${esc(n.parent.name)}` : KIND[n.kind];
+      ? `${t(KIND[level])} · ${esc(placeName(this.app.atlas.subregionOf(n) || { kind: 'x', name: n.subregion }))}`
+      : n.kind === 'subregion' ? `${t('kindSubregion')} · ${esc(placeName(n.parent))}` : t(KIND[n.kind]);
     const flag = n.kind === 'country' && n.meta.cca2 ? `<img class="flag" src="${flagUrl(n.meta.cca2, 80)}" alt="" width="40" height="27" loading="lazy" />` : '';
     this.el.innerHTML = `
       <header class="p-head">
         <div>
           <div class="kicker">${kicker}</div>
-          <h2>${flag}<span>${esc(n.name)}</span></h2>
-          ${n.kind === 'country' && n.meta.official && n.meta.official !== n.name ? `<div class="sub">${esc(n.meta.official)}</div>` : ''}
+          <h2>${flag}<span>${esc(placeName(n))}</span></h2>
+          ${nativeName(n) ? `<div class="sub nat-line" title="${t('localName')}"><span class="nat-k">${t('localName')}</span> ${esc(nativeName(n))}</div>` : n.kind === 'country' && n.meta.official && n.meta.official !== n.name ? `<div class="sub">${esc(n.meta.official)}</div>` : ''}
         </div>
-        <button class="icon close" data-act="close" aria-label="Close panel">×</button>
+        <button class="icon close" data-act="close" aria-label="${t('close')}">×</button>
       </header>
       <nav class="tabs" role="tablist">
-        ${TABS.map(([t, label]) => `<button role="tab" class="tab ${this.tab === t ? 'on' : ''}" data-tab="${t}">${label}${t === 'jar' ? `<span class="badge" data-badge>${jarCount(n.key) || ''}</span>` : ''}</button>`).join('')}
+        ${TABS.map(([tb, label]) => `<button role="tab" class="tab ${this.tab === tb ? 'on' : ''}" data-tab="${tb}">${t(label)}${tb === 'jar' ? `<span class="badge" data-badge>${jarCount(n.key) || ''}</span>` : ''}</button>`).join('')}
       </nav>
       <div class="p-body" data-body></div>`;
     const body = this.el.querySelector('[data-body]');
@@ -96,10 +97,10 @@ export class Panel {
     const max = kids[0]?.area || 1;
     const lvl = n.childLevel;
     return `
-      <h4>${kids.length} ${esc(levelLabel(lvl))} <span class="muted">official · tap one to select</span></h4>
+      <h4>${kids.length} ${esc(levelName(lvl))} <span class="muted">${t('officialTap')}</span></h4>
       <div class="rows">${kids.map((u) => `
         <button class="row" data-go="${esc(u.key)}">
-          <span class="row-n">${esc(u.name)}</span>
+          <span class="row-n">${esc(placeName(u))}${nativeName(u) ? ` <span class="muted">${esc(nativeName(u))}</span>` : ''}</span>
           <span class="bar-t"><i style="width:${((u.area / max) * 100).toFixed(1)}%"></i></span>
           <span class="row-v">${km2(u.area)}</span>
         </button>`).join('')}</div>
@@ -112,22 +113,22 @@ export class Panel {
     const countryArea = u.country.meta.area || u.country.area;
     const parentArea = u.parent.kind === 'country' ? countryArea : u.parent.area;
     const lines = [`<div class="grid">
-      ${this.readout('Type', esc(unitLabel(u.level)), `official level ${u.adm}`)}
-      ${this.readout('Area', km2(u.area), rank ? `${rank === 1 ? 'largest' : '#' + rank + ' of ' + sibs.length} in ${esc(u.parent.name)}` : '')}
-      ${this.readout('Share of ' + esc(u.parent.kind === 'country' ? 'country' : u.parent.name), ((u.area / parentArea) * 100).toFixed(u.area / parentArea < 0.01 ? 2 : 1) + '%')}
-      ${this.readout('Centre', `${Math.abs(u.centroid[1]).toFixed(2)}°${u.centroid[1] >= 0 ? 'N' : 'S'}`, `${Math.abs(u.centroid[0]).toFixed(2)}°${u.centroid[0] >= 0 ? 'E' : 'W'}${u.iso ? ' · ' + esc(u.iso) : ''}`)}
+      ${this.readout(t('type'), esc(unitLabel(u.level)), `ADM${u.adm}`)}
+      ${this.readout(t('area'), km2(u.area), rank ? `#${rank} / ${sibs.length} · ${esc(placeName(u.parent))}` : '')}
+      ${this.readout(t('shareOf', { x: esc(placeName(u.parent)) }), ((u.area / parentArea) * 100).toFixed(u.area / parentArea < 0.01 ? 2 : 1) + '%')}
+      ${this.readout(t('centre'), `${Math.abs(u.centroid[1]).toFixed(2)}°${u.centroid[1] >= 0 ? 'N' : 'S'}`, `${Math.abs(u.centroid[0]).toFixed(2)}°${u.centroid[0] >= 0 ? 'E' : 'W'}${u.iso ? ' · ' + esc(u.iso) : ''}`)}
     </div>`];
     if (level === 'parts') lines.push(this.partsList(u));
     lines.push(`<div class="actions">
-      ${level === 'parts' ? '' : `<button class="btn accent" data-act="break" data-break>Break it down</button>`}
-      <button class="btn ghost" data-act="up">Up to ${esc(u.parent.name)}</button>
+      ${level === 'parts' ? '' : `<button class="btn accent" data-act="break" data-break>${t('breakDown')}</button>`}
+      <button class="btn ghost" data-act="up">${t('upTo', { x: esc(placeName(u.parent)) })}</button>
     </div>`);
     // Name the next level on the button once we know it (states → counties → ...).
     if (level !== 'parts') nextLevel(u).then((l) => {
       const b = this.el.querySelector('[data-break]');
       if (!b || this.node !== u) return;
-      if (l) b.textContent = 'Break into ' + levelLabel(l);
-      else { b.textContent = 'No finer official divisions'; b.disabled = true; }
+      if (l) b.textContent = t('breakInto', { x: levelName(l) });
+      else { b.textContent = t('noFiner'); b.disabled = true; }
     });
     return lines.join('');
   }
@@ -136,7 +137,7 @@ export class Panel {
     const app = this.app;
     if (n.kind === 'unit') return this.unitOverview(n, level);
     if (n.kind === 'country' && level === 'parts') {
-      return `${this.partsList(n)}<div class="actions"><button class="btn" data-act="assemble">Reassemble</button><button class="btn ghost" data-act="up">Back to ${esc(n.name)}</button></div>`;
+      return `${this.partsList(n)}<div class="actions"><button class="btn" data-act="assemble">${t('reassemble')}</button><button class="btn ghost" data-act="up">${t('backTo', { x: esc(placeName(n)) })}</button></div>`;
     }
     if (n.kind === 'country') {
       const m = n.meta;
@@ -146,15 +147,15 @@ export class Panel {
       const lands = n.lands;
       const lines = [
         `<div class="grid">`,
-        this.readout('Capital', esc(m.capital || '—'), w ? `${tempChip(w.temp)} ${describe(w.code)[1]} ${esc(describe(w.code)[0])} now` : ''),
-        this.readout('Population', compact(pop, 2), L.popYear ? `<span class="live">World Bank ${L.popYear}</span>` : m.popYear ? `snapshot ${m.popYear}` : ''),
-        this.readout('GDP per person', money(L.gdpPc), L.gdpPcYear ? `<span class="live">World Bank ${L.gdpPcYear}</span>` : ''),
-        this.readout('Life expectancy', L.lifeExp ? L.lifeExp.toFixed(1) + ' yrs' : '—', L.urban ? `${L.urban.toFixed(0)}% live in cities` : ''),
-        this.readout('Area on this globe', km2(n.area), m.area ? `official ${km2(m.area)}` : ''),
-        this.readout('Lands', `${lands.length}`, lands.length > 1 ? 'mainland and islands' : 'one landmass'),
+        this.readout(t('capital'), esc(m.capital || '—'), w ? `${tempChip(w.temp)} ${describe(w.code)[1]} ${t('nowW')}` : ''),
+        this.readout(t('population'), compact(pop, 2), L.popYear ? `<span class="live">World Bank ${L.popYear}</span>` : m.popYear ? `snapshot ${m.popYear}` : ''),
+        this.readout(t('gdp'), money(L.gdpPc), L.gdpPcYear ? `<span class="live">World Bank ${L.gdpPcYear}</span>` : ''),
+        this.readout(t('life'), L.lifeExp ? L.lifeExp.toFixed(1) + ' ' + t('yrs') : '—', L.urban ? t('liveInCities', { p: L.urban.toFixed(0) }) : ''),
+        this.readout(t('areaGlobe'), km2(n.area), m.area ? t('officialArea', { x: km2(m.area) }) : ''),
+        this.readout(t('lands'), `${lands.length}`, lands.length > 1 ? t('mainlandIslands') : t('oneLandmass')),
         `</div>`,
-        m.languages?.length ? `<div class="kv"><span>Languages</span>${esc(m.languages.join(', '))}</div>` : '',
-        m.currencies?.length ? `<div class="kv"><span>Currency</span>${esc(m.currencies.join(', '))}</div>` : '',
+        m.languages?.length ? `<div class="kv"><span>${t('languages')}</span>${esc(m.languages.join(', '))}</div>` : '',
+        m.currencies?.length ? `<div class="kv"><span>${t('currency')}</span>${esc(m.currencies.join(', '))}</div>` : '',
       ];
       if (level === 'pieces') {
         const tiles = app.globe.views.get(n.key).ensureTiles();
@@ -166,20 +167,20 @@ export class Panel {
           ${this.readout('Cut on', 'lat / lng grid')}
         </div>`);
       } else if (lands.length > 1) {
-        lines.push(`<h4>Lands</h4><div class="bars">${lands.slice(0, 6).map((l, i) => `
-          <div class="bar"><span class="bar-l">${i === 0 ? 'Mainland' : 'Land ' + (i + 1)}</span>
+        lines.push(`<h4>${t('lands')}</h4><div class="bars">${lands.slice(0, 6).map((l, i) => `
+          <div class="bar"><span class="bar-l">${i === 0 ? t('mainland') : t('landN', { n: i + 1 })}</span>
           <span class="bar-t"><i style="width:${Math.max(2, (l.area / n.area) * 100).toFixed(1)}%"></i></span>
           <span class="bar-v">${((l.area / n.area) * 100).toFixed(l.area / n.area < 0.01 ? 2 : 1)}%</span></div>`).join('')}</div>`);
       }
       if (level !== 'pieces') nextLevel(n).then((l) => {
         const b = this.el.querySelector('[data-break]');
-        if (b && this.node === n) b.textContent = l ? 'Break into ' + levelLabel(l) : 'Break into grid pieces';
+        if (b && this.node === n) b.textContent = l ? t('breakInto', { x: levelName(l) }) : t('breakGrid');
       });
       lines.push(`<div class="actions">
         ${level === 'pieces'
-          ? `<button class="btn" data-act="assemble">Reassemble</button>`
-          : `<button class="btn accent" data-act="break" data-break>Break into official divisions</button>`}
-        <button class="btn ghost" data-act="up">Up to ${esc(n.subregion)}</button>
+          ? `<button class="btn" data-act="assemble">${t('reassemble')}</button>`
+          : `<button class="btn accent" data-act="break" data-break>${t('breakOfficial')}</button>`}
+        <button class="btn ghost" data-act="up">${t('upTo', { x: esc(placeName(this.app.atlas.subregionOf(n) || { kind: 'x', name: n.subregion })) })}</button>
       </div>`);
       return lines.join('');
     }
@@ -191,21 +192,21 @@ export class Panel {
     const sorted = rows.map((r, i) => [r, vals[i]]).sort((a, b) => b[1] - a[1]);
     return `
       <div class="grid">
-        ${this.readout('Countries', n.members.length)}
-        ${this.readout('People', compact(pop, 2), app.liveReady ? '<span class="live">World Bank</span>' : '')}
-        ${this.readout('Land area', km2(n.area))}
-        ${this.readout(n.kind === 'subregion' ? 'Region' : n.kind === 'world' ? 'Regions' : 'Subregions', n.kind === 'subregion' ? esc(n.parent.name) : n.children.length)}
+        ${this.readout(t('countries'), n.members.length)}
+        ${this.readout(t('people'), compact(pop, 2), app.liveReady ? '<span class="live">World Bank</span>' : '')}
+        ${this.readout(t('landArea'), km2(n.area))}
+        ${this.readout(t(n.kind === 'subregion' ? 'region' : n.kind === 'world' ? 'regions' : 'subregions'), n.kind === 'subregion' ? esc(placeName(n.parent)) : n.children.length)}
       </div>
-      <h4>${n.kind === 'subregion' ? 'Countries' : n.kind === 'world' ? 'Regions' : 'Subregions'} <span class="muted">by population · tap to tear down</span></h4>
+      <h4>${t(n.kind === 'subregion' ? 'countries' : n.kind === 'world' ? 'regions' : 'subregions')} <span class="muted">${t('byPop')}</span></h4>
       <div class="rows">${sorted.map(([r, v]) => {
         const w = r.kind === 'country' ? app.weatherFor(r) : null;
         return `<button class="row" data-go="${esc(r.key)}">
-          <span class="row-n">${r.kind === 'country' ? `<span class="em">${r.meta.flag || '·'}</span>` : ''}${esc(r.name)}</span>
+          <span class="row-n">${r.kind === 'country' ? `<span class="em">${r.meta.flag || '·'}</span>` : ''}${esc(placeName(r))}${nativeName(r) ? ` <span class="muted">${esc(nativeName(r))}</span>` : ''}</span>
           <span class="bar-t"><i style="width:${((v / max) * 100).toFixed(1)}%"></i></span>
           <span class="row-v">${compact(population(r))}</span>${w ? tempChip(w.temp) : r.kind !== 'country' ? `<span class="row-c">${r.members.length}</span>` : ''}
         </button>`;
       }).join('')}</div>
-      ${n.kind !== 'world' ? `<div class="actions"><button class="btn ghost" data-act="up">Up a level</button></div>` : ''}`;
+      ${n.kind !== 'world' ? `<div class="actions"><button class="btn ghost" data-act="up">${t('upLevel')}</button></div>` : ''}`;
   }
 
   async weather(body, n) {
@@ -242,12 +243,12 @@ export class Panel {
           <div><div class="wx-temp">${deg(c.temperature_2m)}</div><div class="wx-label">${esc(label)} in ${esc(where)}${isUnit ? ' (centre)' : ''}</div></div>
         </div>
         <div class="grid">
-          ${this.readout('Feels like', deg(c.apparent_temperature))}
-          ${this.readout('Wind', Math.round(c.wind_speed_10m) + ' km/h')}
-          ${this.readout('Humidity', Math.round(c.relative_humidity_2m) + '%')}
-          ${this.readout('Local time', esc((c.time || '').slice(11, 16)), esc(f.timezone_abbreviation || ''))}
+          ${this.readout(t('feels'), deg(c.apparent_temperature))}
+          ${this.readout(t('wind'), Math.round(c.wind_speed_10m) + ' km/h')}
+          ${this.readout(t('humidity'), Math.round(c.relative_humidity_2m) + '%')}
+          ${this.readout(t('localTime'), esc((c.time || '').slice(11, 16)), esc(f.timezone_abbreviation || ''))}
         </div>
-        <h4>Next days</h4>
+        <h4>${t('nextDays')}</h4>
         <div class="wx-days">${days.map((d) => `
           <div class="wx-day">
             <span class="wx-d">${new Date(d.t + 'T12:00').toLocaleDateString(undefined, { weekday: 'short' })}</span>
@@ -280,8 +281,8 @@ export class Panel {
   newsTab(body, n) {
     body.innerHTML = `
       <div class="nf">
-        <div class="chips">${[['all', 'All'], ['gdelt', 'Local press'], ['desk', 'News desk'], ['wiki', 'Wikipedia']].map(([k, l]) => `<button class="chip ${this.newsFilter === k ? 'on' : ''}" data-nf="${k}">${l}<span class="cnt" data-count="${k}"></span></button>`).join('')}</div>
-        <label class="nf-en"><input type="checkbox" data-en ${this.english ? 'checked' : ''} /> English only</label>
+        <div class="chips">${[['all', t('all')], ['gdelt', t('localPress')], ['desk', t('newsDesk')], ['wiki', t('wikipedia')]].map(([k, l]) => `<button class="chip ${this.newsFilter === k ? 'on' : ''}" data-nf="${k}">${l}<span class="cnt" data-count="${k}"></span></button>`).join('')}</div>
+        <label class="nf-en"><input type="checkbox" data-en ${this.english ? 'checked' : ''} /> ${t('englishOnly')}</label>
       </div>
       <p class="muted nf-sum" data-sum>Gathering stories…</p>
       <div class="news-list" data-list></div>

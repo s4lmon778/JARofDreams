@@ -1,5 +1,6 @@
 import { randomDish } from '../services/meals.js';
 import { esc, km } from '../ui/format.js';
+import { t, placeName } from '../i18n/index.js';
 import { between, frameCountries, shell } from './common.js';
 
 const ROUNDS = 5;
@@ -8,6 +9,7 @@ const HINT_COST = { ingredients: 150, region: 250 };
 /** A dish appears; tap the country it comes from. Closer guesses score more. */
 export const foodGuesser = {
   id: 'food',
+  titleKey: 'foodTitle',
   title: 'Food Guesser',
   blurb: 'A real dish from TheMealDB appears. Tap the country it comes from — the closer, the more points.',
   icon: '🍜',
@@ -55,7 +57,7 @@ class FoodGame {
     } else if (this.phase === 'guess') {
       body = `
         <img class="g-img" src="${esc(d.thumb)}/medium" alt="A dish to place on the map" />
-        <h3>Where is this dish from?</h3>
+        <h3>${t('whereDish')}</h3>
         <div class="chips"><span class="chip static">${esc(d.category || 'Dish')}</span></div>
         ${this.hints.has('ingredients') ? `<p class="g-hint"><b>Ingredients:</b> ${esc(d.ingredients.slice(0, 8).join(', '))}</p>` : ''}
         ${this.hints.has('region') ? `<p class="g-hint"><b>Region:</b> ${esc(this.answer.region)} — lifted on the globe</p>` : ''}
@@ -63,7 +65,7 @@ class FoodGame {
           ${this.hints.has('ingredients') ? '' : `<button class="btn ghost sm" data-act="hint" data-hint="ingredients">Ingredients −${HINT_COST.ingredients}</button>`}
           ${this.hints.has('region') ? '' : `<button class="btn ghost sm" data-act="hint" data-hint="region">Show region −${HINT_COST.region}</button>`}
         </div>
-        <p class="g-tip">Tap a country on the globe to guess.</p>`;
+        <p class="g-tip">${t('tapGuess')}</p>`;
     } else if (this.phase === 'reveal') {
       const r = this.result;
       body = `
@@ -79,10 +81,10 @@ class FoodGame {
       body = `
         <h3>${this.total.toLocaleString('en-US')} / ${(ROUNDS * 1000).toLocaleString('en-US')}</h3>
         <p>${this.newBest ? '<b class="accent-t">New best score!</b>' : `Best: ${this.ctx.best(foodGuesser.id).toLocaleString('en-US')}`}</p>
-        <div class="g-actions"><button class="btn accent" data-act="again">Play again</button><button class="btn ghost" data-act="quit">Back to the globe</button></div>`;
+        <div class="g-actions"><button class="btn accent" data-act="again">${t('playAgain')}</button><button class="btn ghost" data-act="quit">${t('backGlobe')}</button></div>`;
     }
     this.ctx.render(shell({
-      title: foodGuesser.title, round: Math.min(this.round, ROUNDS), rounds: this.phase === 'done' ? 0 : ROUNDS,
+      title: t('foodTitle'), round: Math.min(this.round, ROUNDS), rounds: this.phase === 'done' ? 0 : ROUNDS,
       score: this.total, best: this.ctx.best(foodGuesser.id), body,
     }));
   }

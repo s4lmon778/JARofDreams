@@ -24,6 +24,7 @@ import { terrainUniforms } from './globe/terrain.js';
 import { Stats } from './ui/stats.js';
 import { SatCard } from './ui/satcard.js';
 import { sim } from './util/simclock.js';
+import { t, placeName, nativeName, bothNames, LANGS, getLang, setLang, onLang, isRTL, loadUnitLabels, levelName } from './i18n/index.js';
 
 const $ = (s) => document.querySelector(s);
 const size = (n) => (n.members ? n.members.length : 1);
@@ -55,6 +56,62 @@ class App {
     account.on((type, detail) => this.onAccount(type, detail));
     this.renderAuth();
     this.renderCrumbs();
+    this.applyLang();
+    onLang(() => this.onLangChange());
+  }
+
+  // ------------------------------------------------------------ language
+  /** Static interface text (dock, help, tour pill) in the current language. */
+  applyLang() {
+    for (const el of document.querySelectorAll('[data-i18n]')) el.textContent = t(el.dataset.i18n);
+    const code = document.querySelector('[data-langcode]');
+    if (code) code.textContent = getLang().toUpperCase();
+    for (const id of ['panel', 'gamecard', 'satcard', 'modal']) document.getElementById(id).dir = isRTL() ? 'rtl' : 'ltr';
+  }
+
+  onLangChange() {
+    this.applyLang();
+    this.renderCrumbs();
+    this.focusLabels();
+    this.refreshPins();
+    this.renderAuth();
+    if (this.panel.node) this.panel.render();
+    if (this.satCard.item) this.satCard.render();
+    // Official units: fetch their names in the new language too.
+    const kids = this.focus.level === 'parts' ? this.focus.node.children : this.focus.level === 'unit' ? this.focus.node.parent.children : null;
+    if (kids?.length) this.unitNames(kids, this.focus.node);
+  }
+
+  unitNames(units, node) {
+    loadUnitLabels(units).then(() => {
+      if (this.focus.node !== node) return;
+      this.focusLabels();
+      this.renderCrumbs();
+      if (this.panel.node) this.panel.render();
+    });
+  }
+
+  toggleLangMenu() {
+    const m = document.getElementById('langmenu');
+    if (!m.hidden) { m.hidden = true; return; }
+    m.innerHTML = `<div class="kicker">${t('language')}</div>` + LANGS.map((l) => `<button role="menuitemradio" aria-checked="${l.code === getLang()}" class="lm ${l.code === getLang() ? 'on' : ''}" data-lang="${l.code}" lang="${l.code}"><span>${l.name}</span><code>${l.code.toUpperCase()}</code></button>`).join('');
+    m.hidden = false;
+    m.onclick = (e) => {
+      const b = e.target.closest('[data-lang]');
+      if (!b) return;
+      setLang(b.dataset.lang);
+      m.hidden = true;
+    };
+    setTimeout(() => {
+      const away = (e) => { if (!m.contains(e.target) && !e.target.closest('[data-act="lang"]')) { m.hidden = true; document.removeEventListener('pointerdown', away, true); } };
+      document.addEventListener('pointerdown', away, true);
+    });
+  }
+
+  /** A small globe tag: the name in the interface language, with the local name under it. */
+  tagHTML(node) {
+    const nat = nativeName(node);
+    return `<div class="lbl-body tag"><b>${esc(placeName(node))}</b>${nat ? `<span class="nat">${esc(nat)}</span>` : ''}</div>`;
   }
 
   async boot() {
@@ -155,6 +212,7 @@ class App {
       const kids = await childrenOf(X);
       if (!kids.length) { this.toast(`No ${levelLabel(level)} found inside ${X.name}.`); return; }
       this.showAdmin(X, 'parts');
+      this.unitNames(kids, X);
     } catch (err) {
       console.error(err);
       this.toast('Could not load official boundaries right now (' + err.message + ').');
@@ -256,11 +314,11 @@ class App {
         if (this.mode === 'game') { tip.classList.remove('on'); return; }
         html = `<b>${esc(e.name)}</b> <span class="muted">${esc(e.place)}</span><br>${deg(e.temp)} ${describe(e.code)[1]} ${esc(describe(e.code)[0])} · ${Math.round(e.wind ?? 0)} km/h`;
       } else if (hit.kind === 'unit') {
-        html = `<b>${esc(hit.unit.name)}</b> <span class="muted">${esc(unitLabel(hit.unit.level))}</span>`;
+        html = `<b>${esc(bothNames(hit.unit))}</b> <span class="muted">${esc(unitLabel(hit.unit.level))}</span>`;
       } else {
         const c = hit.country;
         const w = this.mode === 'explore' ? this.weatherFor(c) : null;
-        html = `<b>${esc(c.name)}</b>${w ? ` <span class="muted">${deg(w.temp)} ${describe(w.code)[1]}</span>` : ''}`;
+        html = `<b>${esc(bothNames(c))}</b>${w ? ` <span class="muted">${deg(w.temp)} ${describe(w.code)[1]}</span>` : ''}`;
       }
       tip.innerHTML = html;
       tip.style.transform = `translate(${pos.x + 14}px, ${pos.y + 14}px)`;
@@ -278,7 +336,7 @@ class App {
       for (const c of members) {
         L.set('focus:' + c.key, {
           anchor: (out) => g.anchor(c, out, 0.004),
-          html: `<div class="lbl-body tag">${esc(c.name)}</div>`,
+          html: this.tagHTML(c),
           cls: 'tagged',
           onClick: () => this.mode === 'explore' && this.drill(c),
         });
@@ -288,7 +346,7 @@ class App {
       for (const u of kids) {
         L.set('focus:' + u.key, {
           anchor: (out) => g.anchor(u, out, 0.002),
-          html: `<div class="lbl-body tag">${esc(u.name)}</div>`,
+          html: this.tagHTML(u),
           cls: 'tagged',
           onClick: () => this.selectUnit(u),
         });
@@ -296,7 +354,7 @@ class App {
     } else if (level === 'unit') {
       L.set('focus:callout', {
         anchor: (out) => g.anchor(node, out, 0.004),
-        html: `<div class="lbl-body big"><b>${esc(node.name)}</b><span>${esc(unitLabel(node.level))} · tap again to break it down</span></div>`,
+        html: `<div class="lbl-body big"><b>${esc(placeName(node))}</b>${nativeName(node) ? `<span class="nat">${esc(nativeName(node))}</span>` : ''}<span>${esc(unitLabel(node.level))} · ${t('tapAgainUnit')}</span></div>`,
         cls: 'callout',
         lead: 40,
       });
@@ -304,7 +362,7 @@ class App {
       const tiles = level === 'pieces' ? g.views.get(node.key).ensureTiles().length : 0;
       L.set('focus:callout', {
         anchor: (out) => g.anchor(node, out, 0.02),
-        html: `<div class="lbl-body big"><b>${esc(node.name)}</b><span>${level === 'pieces' ? `${tiles} grid pieces` : 'tap again for its official divisions'}</span></div>`,
+        html: `<div class="lbl-body big"><b>${esc(placeName(node))}</b>${nativeName(node) ? `<span class="nat">${esc(nativeName(node))}</span>` : ''}<span>${level === 'pieces' ? `${tiles} ${t('kindPieces').toLowerCase()}` : t('tapAgainCountry')}</span></div>`,
         cls: 'callout',
         lead: 46,
       });
@@ -348,6 +406,7 @@ class App {
       else if (act === 'games') this.openGames();
       else if (act === 'jar') this.openJar();
       else if (act === 'news') this.openTab('news');
+      else if (act === 'lang') this.toggleLangMenu();
       else if (act === 'iss') this.selectSat(this.globe.fleet.items.find((i) => i.sat.id === 25544));
       else if (act === 'night') this.setNight(!this.nightOn);
       else if (act === 'facts') this.openTab('facts');
@@ -504,7 +563,7 @@ class App {
     places.sort((a, b) => (b[1].updatedAt || 0) - (a[1].updatedAt || 0));
     const where = account.mode === 'cloud' ? `Synced to ${esc(account.user.name)}'s account` : 'Saved in this browser';
     this.modal(`
-      <h2>My Jar</h2>
+      <h2>${t('myJar')}</h2>
       <p class="muted">${where}. Every region, subregion and country has its own jar of notes and lists.</p>
       ${places.length ? `<div class="rows">${places.map(([key, p, n]) => `
         <button class="row" data-key="${esc(key)}">
@@ -534,7 +593,7 @@ class App {
       const u = account.user;
       el.innerHTML = `<button class="me" data-auth="menu">${u.photo ? `<img src="${esc(u.photo)}" alt="" referrerpolicy="no-referrer" />` : `<span class="avatar">${esc(u.name[0] || '?')}</span>`}<span class="me-n">${esc(u.name.split(' ')[0])}</span></button>`;
     } else {
-      el.innerHTML = `<button class="btn sm" data-auth="signin">Sign in</button>`;
+      el.innerHTML = `<button class="btn sm" data-auth="signin">${t('signIn')}</button>`;
     }
     el.onclick = (e) => {
       const a = e.target.closest('[data-auth]')?.dataset.auth;
@@ -580,13 +639,13 @@ class App {
     if (this.mode !== 'game' && (level === 'parts' || level === 'unit')) {
       const country = node.kind === 'country' ? node : node.country;
       const path = [...pathOf(this.atlas, country), ...(node.kind === 'unit' ? unitPath(node) : [])];
-      const parts = path.map((n, i) => `<button class="crumb ${i === path.length - 1 && level === 'unit' ? 'here' : ''}" data-key="${esc(n.key)}">${esc(n.kind === 'world' ? 'World' : n.name)}</button>`);
-      if (level === 'parts') parts.push(`<button class="crumb here" data-key="parts:${esc(node.key)}">${esc(levelLabel(node.childLevel))}</button>`);
+      const parts = path.map((n, i) => `<button class="crumb ${i === path.length - 1 && level === 'unit' ? 'here' : ''}" data-key="${esc(n.key)}">${esc(placeName(n))}</button>`);
+      if (level === 'parts') parts.push(`<button class="crumb here" data-key="parts:${esc(node.key)}">${esc(levelName(node.childLevel))}</button>`);
       $('#crumbs').innerHTML = parts.join('<span class="sep">/</span>');
       return;
     }
     const path = this.mode === 'game' ? [this.atlas.world] : pathOf(this.atlas, node);
-    const parts = path.map((n, i) => `<button class="crumb ${i === path.length - 1 && level !== 'pieces' ? 'here' : ''}" data-key="${esc(n.key)}">${esc(n.kind === 'world' ? 'World' : n.name)}</button>`);
+    const parts = path.map((n, i) => `<button class="crumb ${i === path.length - 1 && level !== 'pieces' ? 'here' : ''}" data-key="${esc(n.key)}">${esc(placeName(n))}</button>`);
     if (level === 'pieces') parts.push(`<button class="crumb here" data-key="pieces:${esc(node.id)}">Pieces</button>`);
     if (this.mode === 'game') parts.push(`<span class="crumb here">${esc(this.games.def?.title || 'Game')}</span>`);
     $('#crumbs').innerHTML = parts.join('<span class="sep">/</span>');

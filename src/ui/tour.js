@@ -1,4 +1,5 @@
 import { compact, esc } from './format.js';
+import { t, placeName, nativeName } from '../i18n/index.js';
 import { population } from '../data/geo.js';
 import { describe } from '../services/weather.js';
 import { headlineFor } from '../services/news.js';
@@ -91,7 +92,7 @@ export class Tour {
     app.globe.setFocus({ level: g.kind, node: g, explode: 0.75 }, { dur: 1.6 });
     app.labels.set('tour:group', {
       anchor: (out) => app.globe.anchor(g, out, 0.09),
-      html: `<div class="lbl-body big"><b>${g.name}</b><span>${g.members.length} countries · ${compact(population(g))} people</span>${this.factLine(g)}</div>`,
+      html: `<div class="lbl-body big"><b>${esc(placeName(g))}</b><span>${t('nCountries', { n: g.members.length })} · ${t('nPeople', { n: compact(population(g)) })}</span>${this.factLine(g)}</div>`,
       cls: 'callout',
       lead: 38,
     });
@@ -117,7 +118,7 @@ export class Tour {
     const h = headlineFor(c);
     app.labels.set('land:' + c.key, {
       anchor: (out) => app.globe.anchor(c, out, 0.03),
-      html: `<div class="lbl-body"><b>${esc(c.name)}</b>${wx}${h ? `<span class="hl">${esc(clip(h.title, 70))} <i>${esc(h.src.name)}</i></span>` : ''}</div>`,
+      html: `<div class="lbl-body"><b>${esc(placeName(c))}</b>${nativeName(c) ? ` <span class="nat-i">${esc(nativeName(c))}</span>` : ''}${wx}${h ? `<span class="hl">${esc(clip(h.title, 70))} <i>${esc(h.src.name)}</i></span>` : ''}</div>`,
       cls: 'flash',
       lead: 22,
       ttl: h ? 3800 : 2600,

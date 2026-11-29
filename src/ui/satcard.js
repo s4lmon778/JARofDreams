@@ -2,6 +2,7 @@ import { geoContains } from 'd3-geo';
 import { periodMin } from '../services/sats.js';
 import { sim } from '../util/simclock.js';
 import { esc, timeAgo } from './format.js';
+import { t, placeName } from '../i18n/index.js';
 import { oceanAt } from '../services/facts.js';
 
 const KIND = { station: 'Crewed station', telescope: 'Space telescope', weather: 'Weather satellite', earth: 'Earth observer', navigation: 'Navigation satellite' };
@@ -38,7 +39,7 @@ export class SatCard {
   over(info) {
     const pt = [info.lng, info.lat];
     const c = this.app.atlas.countries.find((x) => geoContains(x.feature, pt));
-    return c ? c.name : 'the ' + oceanAt(info.lat, info.lng);
+    return c ? placeName(c) : 'the ' + oceanAt(info.lat, info.lng);
   }
 
   render() {
@@ -52,19 +53,19 @@ export class SatCard {
         <div><div class="kicker">${KIND[s.kind] || 'Satellite'} · NORAD ${s.id}</div><h3>${esc(s.name)}</h3><div class="sub">${esc(s.full)}</div></div>
         <button class="icon close" data-sa="close" aria-label="Close">×</button>
       </header>
-      <p class="sc-now">Now over <b data-over>…</b></p>
+      <p class="sc-now">${t('nowOver')} <b data-over>…</b></p>
       <div class="grid">
-        <div class="ro"><div class="ro-l">Altitude</div><div class="ro-v" data-alt>—</div></div>
-        <div class="ro"><div class="ro-l">Speed</div><div class="ro-v" data-speed>—</div></div>
-        <div class="ro"><div class="ro-l">One orbit</div><div class="ro-v">${Math.round(periodMin(s))} min</div></div>
-        <div class="ro"><div class="ro-l">Inclination</div><div class="ro-v">${((s.rec.inclo * 180) / Math.PI).toFixed(1)}°</div></div>
+        <div class="ro"><div class="ro-l">${t('altitude')}</div><div class="ro-v" data-alt>—</div></div>
+        <div class="ro"><div class="ro-l">${t('speed')}</div><div class="ro-v" data-speed>—</div></div>
+        <div class="ro"><div class="ro-l">${t('oneOrbit')}</div><div class="ro-v">${Math.round(periodMin(s))} min</div></div>
+        <div class="ro"><div class="ro-l">${t('inclination')}</div><div class="ro-v">${((s.rec.inclo * 180) / Math.PI).toFixed(1)}°</div></div>
       </div>
       <p class="sc-note">${esc(s.note)} · <span data-ll></span></p>
       <div class="g-actions">
-        <button class="btn ${riding ? '' : 'accent'}" data-sa="ride">${riding ? 'Stop riding' : 'Ride along'}</button>
+        <button class="btn ${riding ? '' : 'accent'}" data-sa="ride">${riding ? t('stopRiding') : t('rideAlong')}</button>
       </div>
       ${riding ? `<div class="sc-cam"><div class="sc-cam-img"><img data-cam alt="Real satellite camera view of the ground ahead" /><i class="sc-cross"></i></div><span class="kicker" data-camlabel>Fetching real camera imagery…</span></div>` : ''}
-      <div class="sc-warp"><span class="kicker">Time</span>${[1, 60, 600].map((w) => `<button class="chip ${sim.warp === w ? 'on' : ''}" data-sa="warp${w}">${w === 1 ? 'Live' : w + '×'}</button>`).join('')}</div>
+      <div class="sc-warp"><span class="kicker">${t('time')}</span>${[1, 60, 600].map((w) => `<button class="chip ${sim.warp === w ? 'on' : ''}" data-sa="warp${w}">${w === 1 ? t('live') : w + '×'}</button>`).join('')}</div>
       <p class="src">Orbit from ${esc(data?.source || 'CelesTrak')} elements${data?.updated ? `, ${timeAgo(Date.parse(data.updated))}` : ''} · SGP4 via satellite.js</p>`;
     this.update();
   }

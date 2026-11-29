@@ -33,41 +33,45 @@
     <section class="panel gamecard" id="gamecard" hidden aria-live="polite"></section>
 
     <div class="help" id="help">
-      <span>Drag to spin</span><span>Scroll to zoom</span><span>Tap to tear down</span><span>Esc to go back</span>
+      <span data-i18n="helpDrag">Drag to spin</span><span data-i18n="helpScroll">Scroll to zoom</span><span data-i18n="helpTap">Tap to tear down</span><span data-i18n="helpEsc">Esc to go back</span>
     </div>
     <div class="wxlegend" id="wxlegend"><div class="kicker">Loading live weather…</div></div>
 
     <section class="satcard" id="satcard" hidden aria-live="polite"></section>
     <div class="stats" id="stats"></div>
-    <div class="tourpill" id="tourpill"><i></i>Auto tour · touch anything to take over</div>
+    <div class="tourpill" id="tourpill"><i></i><span data-i18n="tour">Auto tour · touch anything to take over</span></div>
 
     <div class="dock" id="dock" role="toolbar" aria-label="Globe tools">
       <label class="explode" title="How far the pieces pull apart">
-        <span class="kicker">Explode</span>
+        <span class="kicker" data-i18n="explode">Explode</span>
         <input id="explode" type="range" min="0" max="100" value="50" aria-label="Explode amount" />
         <span class="val" id="explodeVal">50%</span>
       </label>
       <span class="div"></span>
       <button class="tool" data-act="world" title="Back to the whole world">
-        <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7.2" /><path d="M2.8 10h14.4M10 2.8c-2.6 3.4-2.6 11 0 14.4M10 2.8c2.6 3.4 2.6 11 0 14.4" /></svg><span>World</span></button>
+        <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7.2" /><path d="M2.8 10h14.4M10 2.8c-2.6 3.4-2.6 11 0 14.4M10 2.8c2.6 3.4 2.6 11 0 14.4" /></svg><span data-i18n="world">World</span></button>
       <button class="tool" data-act="cutaway" title="Cut the Earth open (C)">
-        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.8A7.2 7.2 0 1 0 17.2 10H10z" /><circle cx="10" cy="10" r="2.4" /></svg><span>Core</span></button>
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.8A7.2 7.2 0 1 0 17.2 10H10z" /><circle cx="10" cy="10" r="2.4" /></svg><span data-i18n="core">Core</span></button>
       <button class="tool" data-act="weather" title="Live weather on every capital (W)">
-        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 15h8.5a3.5 3.5 0 0 0 .3-7A5 5 0 0 0 5.2 9.3 2.9 2.9 0 0 0 6 15z" /></svg><span>Weather</span></button>
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 15h8.5a3.5 3.5 0 0 0 .3-7A5 5 0 0 0 5.2 9.3 2.9 2.9 0 0 0 6 15z" /></svg><span data-i18n="weather">Weather</span></button>
       <button class="tool on" data-act="night" title="Real day and night, with city lights (D)">
-        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M15.5 12.6A6.5 6.5 0 0 1 7.4 4.5a6.5 6.5 0 1 0 8.1 8.1z" /></svg><span>Night</span></button>
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M15.5 12.6A6.5 6.5 0 0 1 7.4 4.5a6.5 6.5 0 1 0 8.1 8.1z" /></svg><span data-i18n="night">Night</span></button>
       <button class="tool" data-act="iss" title="Track the International Space Station (I)">
-        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 10h14M8 7.5v5M12 7.5v5" /><rect x="2.5" y="5.5" width="4" height="9" rx=".6" /><rect x="13.5" y="5.5" width="4" height="9" rx=".6" /></svg><span>ISS</span></button>
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 10h14M8 7.5v5M12 7.5v5" /><rect x="2.5" y="5.5" width="4" height="9" rx=".6" /><rect x="13.5" y="5.5" width="4" height="9" rx=".6" /></svg><span data-i18n="iss">ISS</span></button>
       <button class="tool" data-act="news" title="News from many outlets for what's in focus (N)">
-        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 4.5h10v11h-8.5a1.5 1.5 0 0 1-1.5-1.5zM13.5 7.5h3v6.5a1.5 1.5 0 0 1-3 0" /><path d="M6 7.5h5M6 10h5M6 12.5h3" /></svg><span>News</span></button>
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 4.5h10v11h-8.5a1.5 1.5 0 0 1-1.5-1.5zM13.5 7.5h3v6.5a1.5 1.5 0 0 1-3 0" /><path d="M6 7.5h5M6 10h5M6 12.5h3" /></svg><span data-i18n="news">News</span></button>
       <button class="tool" data-act="facts" title="Fun facts for what's in focus (F)">
-        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.8a5 5 0 0 0-2.9 9.1V14h5.8v-2.1A5 5 0 0 0 10 2.8zM7.8 16.6h4.4" /></svg><span>Facts</span></button>
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.8a5 5 0 0 0-2.9 9.1V14h5.8v-2.1A5 5 0 0 0 10 2.8zM7.8 16.6h4.4" /></svg><span data-i18n="facts">Facts</span></button>
       <button class="tool" data-act="games" title="Games (G)">
-        <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="6" width="15" height="9" rx="4.5" /><path d="M6.5 9v3M5 10.5h3" /><circle cx="13" cy="9.8" r=".6" /><circle cx="14.6" cy="11.6" r=".6" /></svg><span>Games</span></button>
+        <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="6" width="15" height="9" rx="4.5" /><path d="M6.5 9v3M5 10.5h3" /><circle cx="13" cy="9.8" r=".6" /><circle cx="14.6" cy="11.6" r=".6" /></svg><span data-i18n="games">Games</span></button>
       <button class="tool" data-act="jar" title="Everything in your jar (J)">
-        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 2.5h6v2.2H7zM5.5 6h9l1.2 2.4V16a1.5 1.5 0 0 1-1.5 1.5H5.8A1.5 1.5 0 0 1 4.3 16V8.4z" /></svg><span>My Jar</span></button>
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 2.5h6v2.2H7zM5.5 6h9l1.2 2.4V16a1.5 1.5 0 0 1-1.5 1.5H5.8A1.5 1.5 0 0 1 4.3 16V8.4z" /></svg><span data-i18n="myJar">My Jar</span></button>
+      <span class="div"></span>
+      <button class="tool lang" data-act="lang" title="Language">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h8M7 3v2M9.5 5c-.6 3.4-2.8 6.2-6 7.8M5.2 8.2c1 1.9 2.6 3.3 4.6 4.1" /><path d="M11 17l3.5-8 3.5 8M12.3 14.2h4.4" /></svg><span data-langcode>EN</span></button>
     </div>
 
+    <div class="langmenu" id="langmenu" hidden role="menu" aria-label="Language"></div>
     <div class="tooltip" id="tooltip"></div>
     <div class="toasts" id="toasts" aria-live="polite"></div>
     <div class="modal" id="modal" hidden></div>

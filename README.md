@@ -17,10 +17,13 @@ Live site (once Pages is on): `https://<your-user>.github.io/JARofDreams/`
 | **Jar** | Notes and any number of lists for every region, subregion and country. Saved in the browser as a guest; synced to Firestore when signed in with Google or GitHub. Guest data moves into the account on first sign-in. |
 | **Satellites** | Ten real satellites on their true orbits right now (ISS, Tiangong, Hubble, NOAA-20, Landsat 9, Sentinel-2A, Terra, Aqua, a GPS III and geostationary GOES-16), propagated with SGP4 from CelesTrak elements. Click one (or the dock's **ISS** button) for a live card — what it's over, altitude, speed, orbit — plus its ground track. **Ride along** puts the camera in a chase view behind it, with yesterday's real satellite-camera imagery draped on the ground ahead (and shown in the card); time can run live, 60x or 600x. Altitudes are drawn on a log scale so low and geostationary orbits both fit. |
 | **Day and night** | The real sun position splits the globe into day and night; city lights come on in the dark half. Toggle with **Night**. |
+| **Languages** | Bottom-bar switcher with English, 中文, Español, हिन्दी, العربية (right-to-left), Português, Français, Русский, 日本語 and Deutsch. Country names come from the browser's own CLDR data (`Intl.DisplayNames`), region names from a built-in table, state/province names from Wikidata. Every place also shows its **local name** in its own language, unless that's already the interface language. Facts, news and game details are still English. |
 | **Stats** | Bottom-left: FPS with a sparkline and frame time; click for draw calls, triangles, countries drawn, shadows, resolution, satellites, sim time and GPU, plus a quality switch (auto / high / low). |
 | **Idle tour** | After 12 s of quiet the globe spins, satellites arc between countries (each landing shows that country's live temperature), and every few seconds a region tears itself down and shows its numbers. Any click, drag, wheel or key hands control back. |
 
 The idle tour uses them too: satellite landings show that country's latest headline, and every region teardown shows a fun fact.
+
+Rendering: all resting land is one batched mesh (tops, walls, outlines) with per-country state in a float texture, so the whole planet is ~25 draw calls; countries pick by geography rather than raycasting; low-poly colours use per-face centres instead of `flat` varyings (which ANGLE's Direct3D backend drops). On an RTX 3070 with vsync off: world ~340 fps, a torn-down region ~210 fps.
 
 Keys: `Esc` back up a level · `W` weather · `C` core · `N` news · `F` facts · `G` games · `J` my jar · `I` ISS · `D` day/night. Deep links work: `#country:JPN`, `#region:Asia`, `#pieces:BRA`.
 

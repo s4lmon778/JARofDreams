@@ -1,4 +1,5 @@
 import { esc, km, flagUrl } from '../ui/format.js';
+import { t } from '../i18n/index.js';
 import { between, frameCountries, shell, shuffle } from './common.js';
 
 const ROUNDS = 8;
@@ -7,6 +8,7 @@ const SECONDS = 20;
 /** A flag appears; find its country on the globe before the clock runs out. */
 export const flagHunt = {
   id: 'flags',
+  titleKey: 'flagTitle',
   title: 'Flag Hunt',
   blurb: 'Eight flags, twenty seconds each. Find the country on the globe — speed earns a bonus.',
   icon: '🏳',
@@ -50,7 +52,7 @@ class FlagGame {
       body = `
         <div class="g-flag"><img src="${flagUrl(a.meta.cca2, 320)}" alt="A flag to find" /></div>
         <div class="g-timer"><i data-timer></i><span data-timer-text>${SECONDS}s</span></div>
-        <h3>Which country flies this flag?</h3>
+        <h3>${t('whichFlag')}</h3>
         ${this.regionHint ? `<p class="g-hint"><b>Region:</b> ${esc(a.region)}</p>` : `<div class="g-actions"><button class="btn ghost sm" data-act="hint">Show region −100</button></div>`}
         <p class="g-tip">Tap the country on the globe.</p>`;
     } else if (this.phase === 'reveal') {
@@ -67,9 +69,9 @@ class FlagGame {
       body = `
         <h3>${this.total.toLocaleString('en-US')} points</h3>
         <p>${this.newBest ? '<b class="accent-t">New best score!</b>' : `Best: ${this.ctx.best(flagHunt.id).toLocaleString('en-US')}`}</p>
-        <div class="g-actions"><button class="btn accent" data-act="again">Play again</button><button class="btn ghost" data-act="quit">Back to the globe</button></div>`;
+        <div class="g-actions"><button class="btn accent" data-act="again">${t('playAgain')}</button><button class="btn ghost" data-act="quit">${t('backGlobe')}</button></div>`;
     }
-    this.ctx.render(shell({ title: flagHunt.title, round: this.round, rounds: this.phase === 'done' ? 0 : ROUNDS, score: this.total, best: this.ctx.best(flagHunt.id), body }));
+    this.ctx.render(shell({ title: t('flagTitle'), round: this.round, rounds: this.phase === 'done' ? 0 : ROUNDS, score: this.total, best: this.ctx.best(flagHunt.id), body }));
     this.tick();
   }
 
