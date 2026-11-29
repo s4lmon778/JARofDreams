@@ -56,7 +56,7 @@ export class Panel {
     const level = this.level;
     const kicker = n.kind === 'unit'
       ? `${esc(unitLabel(n.level))} · ${esc(n.parent.name)}`
-      : n.kind === 'country' && level === 'parts' ? `Country · ${esc(levelName(n.childLevel))}`
+      : n.kind === 'country' && level === 'parts' ? `${t('kindCountry')} · ${esc(levelName(n.childLevel))}`
       : n.kind === 'country'
       ? `${t(KIND[level])} · ${esc(placeName(this.app.atlas.subregionOf(n) || { kind: 'x', name: n.subregion }))}`
       : n.kind === 'subregion' ? `${t('kindSubregion')} · ${esc(placeName(n.parent))}` : t(KIND[n.kind]);

@@ -125,28 +125,86 @@ export function bothNames(node, sep = ' · ') {
 
 // ------------------------------------------------------------------ Wikidata labels for official units
 const labelCache = new Map();
+const SPARQL = 'https://query.wikidata.org/sparql?format=json&query=';
 
-/** Fetches names for units in the interface language and the country's own language (by ISO 3166-2 code). */
+function sparql(q) {
+  if (!labelCache.has(q)) {
+    labelCache.set(q, fetch(SPARQL + encodeURIComponent(q), { headers: { accept: 'application/sparql-results+json' } })
+      .then((r) => (r.ok ? r.json() : { results: { bindings: [] } }))
+      .then((j) => j.results.bindings)
+      .catch(() => []));
+  }
+  return labelCache.get(q);
+}
+
+// "Xinjiang Uyghur Autonomous Region" and "Xinjiang" should meet in the middle.
+const GENERIC = /\b(province|provincia|municipality|autonomous|region|special|administrative|state|prefecture|county|district|oblast|krai|kray|republic|governorate|department|departement|territory|federal|capital|city|of|the)\b/g;
+const normName = (s) => (s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(GENERIC, '').replace(/[^a-z]/g, '');
+
+/** Best Wikidata entry for a unit name: exact key first, then the longest shared prefix (min 4 letters). */
+function matchByName(name, entries) {
+  const k = normName(name);
+  if (!k) return null;
+  let best = null, bestLen = 0;
+  for (const e of entries) {
+    for (const ek of e.keys) {
+      if (ek === k) return e;
+      if (ek.length >= 4 && (k.startsWith(ek) || ek.startsWith(k)) && ek.length > bestLen) { best = e; bestLen = ek.length; }
+    }
+  }
+  return best;
+}
+
+/**
+ * Names for official units in the interface language and the country's own language.
+ * Matched by ISO 3166-2 code when the boundary data has one; otherwise (China's data, for
+ * one, has none) by name against the country's ISO-coded subdivisions on Wikidata.
+ */
 export async function loadUnitLabels(units) {
-  const withIso = units.filter((u) => u.iso && /^[A-Z]{2}-[A-Z0-9]{1,4}$/.test(u.iso));
-  if (!withIso.length) return;
+  if (!units.length) return;
   const c = units[0].country;
   const local = (c.meta?.natives || []).map(([l]) => lang1(l)).filter(Boolean);
   const langs = [...new Set(['en', current, ...local])];
-  const want = withIso.filter((u) => langs.some((l) => !(u.labels && l in u.labels)));
+  const want = units.filter((u) => langs.some((l) => !(u.labels && l in u.labels)));
   if (!want.length) return;
-  const key = c.id + ':' + want[0].adm + ':' + langs.join(',');
-  if (!labelCache.has(key)) {
-    const q = `SELECT ?iso ?l WHERE { VALUES ?iso { ${want.map((u) => `"${u.iso}"`).join(' ')} } ?item wdt:P300 ?iso; rdfs:label ?l. FILTER(LANG(?l) IN (${langs.map((l) => `"${l}"`).join(',')})) }`;
-    labelCache.set(key, fetch(`https://query.wikidata.org/sparql?format=json&query=${encodeURIComponent(q)}`, { headers: { accept: 'application/sparql-results+json' } })
-      .then((r) => (r.ok ? r.json() : { results: { bindings: [] } }))
-      .catch(() => ({ results: { bindings: [] } })));
+  for (const u of want) { u.labels ||= {}; for (const l of langs) if (!(l in u.labels)) u.labels[l] = null; }
+  // Ask for Simplified Chinese explicitly; plain "zh" labels on Wikidata are sometimes Traditional.
+  const wikiLangs = langs.flatMap((l) => (l === 'zh' ? ['zh-hans', 'zh-cn', 'zh'] : [l]));
+  const langList = wikiLangs.map((l) => `"${l}"`).join(',');
+  const RANK = { 'zh-hans': 3, 'zh-cn': 2, zh: 1 };
+  const setLabel = (u, lang, value) => {
+    const base = lang.startsWith('zh') ? 'zh' : lang;
+    const rank = RANK[lang] || 1;
+    u.rank ||= {};
+    if (!u.labels[base] || rank > (u.rank[base] || 0)) { u.labels[base] = value; u.rank[base] = rank; }
+  };
+
+  const isoOk = (u) => u.iso && /^[A-Z]{2}-[A-Z0-9]{1,4}$/.test(u.iso);
+  const withIso = want.filter(isoOk);
+  if (withIso.length) {
+    const rows = await sparql(`SELECT ?iso ?l WHERE { VALUES ?iso { ${withIso.map((u) => `"${u.iso}"`).join(' ')} } ?item wdt:P300 ?iso; rdfs:label ?l. FILTER(LANG(?l) IN (${langList})) }`);
+    const byIso = new Map(withIso.map((u) => [u.iso, u]));
+    for (const b of rows) { const u = byIso.get(b.iso.value); if (u) setLabel(u, b.l['xml:lang'], b.l.value); }
   }
-  const json = await labelCache.get(key);
-  const byIso = new Map(withIso.map((u) => [u.iso, u]));
-  for (const u of withIso) { u.labels ||= {}; for (const l of langs) if (!(l in u.labels)) u.labels[l] = null; }
-  for (const b of json.results.bindings) {
-    const u = byIso.get(b.iso.value);
-    if (u) u.labels[b.l['xml:lang']] = b.l.value;
+
+  // Top-level units without a usable code (or that the code didn't resolve): match by name.
+  const rest = want.filter((u) => u.adm === 1 && !langs.slice(1).some((l) => u.labels[l]));
+  const cca2 = c.meta?.cca2;
+  if (!rest.length || !cca2) return;
+  const rows = await sparql(`SELECT ?iso ?l ?alt WHERE { ?item wdt:P300 ?iso. FILTER(STRSTARTS(?iso, "${cca2}-"))
+    { ?item rdfs:label ?l. FILTER(LANG(?l) IN (${langList})) BIND("n" AS ?alt) } UNION { ?item skos:altLabel ?l. FILTER(LANG(?l) = "en") BIND("a" AS ?alt) } }`);
+  const byCode = new Map();
+  for (const b of rows) {
+    const iso = b.iso.value;
+    if (!byCode.has(iso)) byCode.set(iso, { labels: {}, keys: new Set() });
+    const e = byCode.get(iso);
+    const lang = b.l['xml:lang'];
+    if (b.alt.value === 'n') (e.raw ||= []).push([lang, b.l.value]);
+    if (lang === 'en') e.keys.add(normName(b.l.value));
+  }
+  const entries = [...byCode.values()];
+  for (const u of rest) {
+    const e = matchByName(u.name, entries);
+    if (e) for (const [lang, value] of e.raw || []) setLabel(u, lang, value);
   }
 }

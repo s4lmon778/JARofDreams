@@ -7,6 +7,12 @@ import { ll2v, EARTH_KM } from '../data/geo.js';
 
 const API = 'https://www.geoboundaries.org/api/current/gbOpen/';
 const levelsCache = new Map();
+
+// Some files carry the country's name where the level's name should be; fill in the real ones.
+const LEVEL_NAMES = {
+  CHN: { 1: 'Provinces', 2: 'Prefectures', 3: 'Counties' },
+};
+const notALevelName = (c) => !c || /republic|kingdom|federation|commonwealth|emirates|people|state of|united/i.test(c);
 const featureCache = new Map();
 const MAX_UNITS = 6000;
 
@@ -30,7 +36,7 @@ export async function adminLevels(iso3) {
   if (levelsCache.has(iso3)) return levelsCache.get(iso3);
   const p = (async () => {
     let list = null;
-    try { list = JSON.parse(localStorage.getItem('jar.gb.' + iso3) || 'null'); } catch { /* ignore */ }
+    try { list = JSON.parse(localStorage.getItem('jar.gb2.' + iso3) || 'null'); } catch { /* ignore */ }
     if (!list) {
       const res = await fetch(`${API}${iso3}/ALL/`);
       if (!res.ok) return [];
@@ -38,8 +44,9 @@ export async function adminLevels(iso3) {
       list = (Array.isArray(json) ? json : [json])
         .map((l) => ({ adm: +String(l.boundaryType).replace(/\D/g, ''), canonical: l.boundaryCanonical, count: +l.admUnitCount, url: l.simplifiedGeometryGeoJSON, source: l.boundarySource, year: l.boundaryYearRepresented }))
         .filter((l) => l.adm >= 1 && l.url && l.count > 1 && l.count <= MAX_UNITS)
-        .sort((a, b) => a.adm - b.adm);
-      try { localStorage.setItem('jar.gb.' + iso3, JSON.stringify(list)); } catch { /* ignore */ }
+        .sort((a, b) => a.adm - b.adm)
+        .map((l) => ({ ...l, canonical: LEVEL_NAMES[iso3]?.[l.adm] || (notALevelName(l.canonical) ? null : l.canonical) }));
+      try { localStorage.setItem('jar.gb2.' + iso3, JSON.stringify(list)); } catch { /* ignore */ }
     }
     return list;
   })().catch(() => []);
@@ -121,7 +128,14 @@ async function loadFeatures(iso3, level) {
 const unitByKey = new Map();
 export const getUnit = (key) => unitByKey.get(key);
 
+// Known slips in the source data, fixed by name.
+const NAME_FIXES = {
+  CHN: { 'Guangzhou Province': 'Guangdong Province', 'Ningxia Ningxia Hui Autonomous Region': 'Ningxia Hui Autonomous Region' },
+};
+
 function makeUnit(f, level, country, parent, i) {
+  const fix = NAME_FIXES[country.id]?.[f.props.shapeName];
+  if (fix) f.props = { ...f.props, shapeName: fix };
   const centroid = geoCentroid(f.feature);
   let ang = 0;
   for (const poly of f.polys) for (const p of poly[0]) ang = Math.max(ang, geoDistance(centroid, p));
