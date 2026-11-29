@@ -255,7 +255,11 @@ export async function loadUnitLabels(units) {
   const langs = [...new Set(['en', current, ...local])];
   const want = units.filter((u) => langs.some((l) => !(u.labels && l in u.labels)));
   if (!want.length) return;
-  for (const u of want) { u.labels ||= {}; for (const l of langs) if (!(l in u.labels)) u.labels[l] = null; }
+  for (const u of want) {
+    u.labels ||= {};
+    if (u.osmNames) for (const l of langs) if (u.osmNames[l] && !u.labels[l]) u.labels[l] = u.osmNames[l];
+    for (const l of langs) if (!(l in u.labels)) u.labels[l] = null;
+  }
   // Ask for Simplified Chinese explicitly; plain "zh" labels on Wikidata are sometimes Traditional.
   const wikiLangs = langs.flatMap((l) => (l === 'zh' ? ['zh-hans', 'zh-cn', 'zh'] : [l]));
   const langList = wikiLangs.map((l) => `"${l}"`).join(',');

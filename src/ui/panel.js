@@ -104,7 +104,9 @@ export class Panel {
           <span class="bar-t"><i style="width:${((u.area / max) * 100).toFixed(1)}%"></i></span>
           <span class="row-v">${km2(u.area)}</span>
         </button>`).join('')}</div>
-      <p class="src">Boundaries: <a href="https://www.geoboundaries.org" target="_blank" rel="noopener">geoBoundaries</a>${lvl?.source ? ` · ${esc(lvl.source)}` : ''}${lvl?.year ? ` · ${esc(lvl.year)}` : ''} (CC BY 4.0)</p>`;
+      <p class="src">${lvl?.local === 'osm' ? 'Boundaries: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a> (ODbL)'
+        : lvl?.local === 'tiger' ? 'Boundaries: <a href="https://tigerweb.geo.census.gov" target="_blank" rel="noopener">US Census Bureau TIGERweb</a>'
+        : `Boundaries: <a href="https://www.geoboundaries.org" target="_blank" rel="noopener">geoBoundaries</a>${lvl?.source ? ` · ${esc(lvl.source)}` : ''}${lvl?.year ? ` · ${esc(lvl.year)}` : ''} (CC BY 4.0)`}</p>`;
   }
 
   unitOverview(u, level) {

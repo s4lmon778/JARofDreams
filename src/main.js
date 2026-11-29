@@ -242,9 +242,13 @@ class App {
         } else this.toast(`${X.name} is as fine as ${country.name}'s official divisions go.`);
         return;
       }
-      if (!X.children) this.toast(`Loading ${level.count.toLocaleString('en-US')} ${levelLabel(level)} of ${country.name} from geoBoundaries…`);
+      if (!X.children) this.toast(level.local ? `Loading the ${levelLabel(level)} of ${X.name} from ${level.via}…` : `Loading ${level.count.toLocaleString('en-US')} ${levelLabel(level)} of ${country.name} from geoBoundaries…`);
       const kids = await childrenOf(X);
-      if (!kids.length) { this.toast(`No ${levelLabel(level)} found inside ${X.name}.`); return; }
+      if (!kids.length) {
+        this.toast(level.local ? `${X.name} is as fine as the boundary data goes.` : `No ${levelLabel(level)} found inside ${X.name}.`);
+        if (this.panel.node) this.panel.render();
+        return;
+      }
       this.showAdmin(X, 'parts');
       this.unitNames(kids, X);
     } catch (err) {
