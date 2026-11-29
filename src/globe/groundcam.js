@@ -120,14 +120,49 @@ export class GroundCam {
     const N = tier.segs;
     const pos = [], uv = [], idx = [];
     const v = new THREE.Vector3();
+    const M = N + 1;
+    const at = (i, j) => {
+      const lng = box.minLng + (i / N) * (box.maxLng - box.minLng);
+      return [box.minLat + (j / N) * (box.maxLat - box.minLat), ((lng + 540) % 360) - 180];
+    };
+    // Height of what's underneath at each grid point: the top of a land block where a country
+    // is (the same shapes the blocks are built from), sea level elsewhere.
+    const raw = new Float32Array(M * M);
+    for (let j = 0; j < M; j++) {
+      for (let i = 0; i < M; i++) {
+        const [lat, lng] = at(i, j);
+        raw[j * M + i] = g.viewAt(lat, lng) ? g.topR(lng, lat) : 1.0;
+      }
+    }
+    // Drape as one smooth sheet that never dips below anything nearby: take the highest point
+    // around each vertex (so block tops between vertices and coastal cliffs stay underneath),
+    // then soften it so coasts become gentle slopes instead of spikes.
+    const hi = new Float32Array(M * M);
+    for (let j = 0; j < M; j++) {
+      for (let i = 0; i < M; i++) {
+        let m = 0;
+        for (let dj = -2; dj <= 2; dj++) for (let di = -2; di <= 2; di++) {
+          const jj = Math.min(M - 1, Math.max(0, j + dj)), ii = Math.min(M - 1, Math.max(0, i + di));
+          m = Math.max(m, raw[jj * M + ii]);
+        }
+        hi[j * M + i] = m;
+      }
+    }
+    const height = (i, j) => {
+      let s = 0, n = 0;
+      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+        const jj = j + dj, ii = i + di;
+        if (jj < 0 || ii < 0 || jj >= M || ii >= M) continue;
+        s += hi[jj * M + ii]; n++;
+      }
+      // Never below this cell's own max, whatever the softening did.
+      return Math.max(s / n, raw[j * M + i]) + 0.003 + (ti ? 0.0008 : 0);
+    };
     for (let j = 0; j <= N; j++) {
       for (let i = 0; i <= N; i++) {
         const u = i / N, t = j / N;
-        const lng = box.minLng + u * (box.maxLng - box.minLng);
-        const lat = box.minLat + t * (box.maxLat - box.minLat);
-        const wrapped = ((lng + 540) % 360) - 180;
-        // Drape over the land blocks; sit just above the sea elsewhere.
-        const r = (g.terrain.waterAt(wrapped, lat) ? 1.0025 : g.topR(wrapped, lat) + 0.0018) + (ti ? 0.0004 : 0);
+        const [lat, wrapped] = at(i, j);
+        const r = Math.max(height(i, j), hi[j * M + i] + 0.0015);
         ll2v(lat, wrapped, r, v);
         pos.push(v.x, v.y, v.z);
         uv.push(u, t);
