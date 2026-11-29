@@ -8,7 +8,7 @@ import { Tween, EASE, clock, clamp } from '../util/anim.js';
 import { Satellites } from './satellites.js';
 import { WeatherLayer } from './weatherLayer.js';
 import { Cutaway } from './cutaway.js';
-import { EXAG, terrainUniforms, patchTop, patchSide, patchOcean, buildCoverMask } from './terrain.js';
+import { EXAG, terrainUniforms, patchTop, patchSide, patchOcean, patchMagma, buildCoverMask } from './terrain.js';
 import { Fleet } from './fleet.js';
 import { UnitLayer } from './units.js';
 import { GroundCam } from './groundcam.js';
@@ -29,6 +29,8 @@ export const PALETTE = {
 const TINTS = ['#FFE7A3', '#B9F5C8', '#D6CCFF', '#FFC9BD', '#BEE3FF', '#F3FF9C', '#FFD0EE', '#A9F7EA'].map((c) => new THREE.Color(c));
 
 export const R_BOTTOM = 0.962;
+const PIT_FLOOR = 0.952; // how deep the hole goes when a block is ripped out (~300 km at map scale, exaggerated)
+const PIT_RIM = 1.0012;
 export const R_TOP = 1.024;
 const CURVE_RES = 2.5;
 const DEG = Math.PI / 180;
@@ -130,6 +132,22 @@ class CountryView {
     return { shape, mesh, line, group, push: new THREE.Vector3() };
   }
 
+  /** The hole this country's block leaves: rock walls down to a lava floor. Built on first lift. */
+  ensurePit() {
+    if (this.pit) return this.pit;
+    const g = new THREE.Group();
+    for (const land of this.c.lands) {
+      const geo = new ConicPolygonGeometry(land.coords, PIT_FLOOR, PIT_RIM, true, false, true, CURVE_RES);
+      const mesh = new THREE.Mesh(geo, [this.globe.pitWall, this.globe.pitFloor]);
+      mesh.receiveShadow = true;
+      mesh.raycast = () => {};
+      g.add(mesh);
+    }
+    this.globe.root.add(g);
+    this.pit = g;
+    return g;
+  }
+
   /** Builds the puzzle pieces the first time they are asked for. */
   ensureTiles() {
     if (this.tiles) return this.tiles;
@@ -168,6 +186,9 @@ class CountryView {
 
     const lift = this.lift.step() + 0.01 * hover + (kind === 'guess' ? 0.03 : 0.07) * mark + 0.04 * pulse;
     this.group.position.set(this.ox.step(), this.oy.step(), this.oz.step()).addScaledVector(this.c.dir, lift);
+    const out = lift > 0.004 || this.spread.v > 0.01 || Math.abs(this.ox.v) + Math.abs(this.oy.v) + Math.abs(this.oz.v) > 0.002 || this.globe.adminCountry === this.c;
+    if (out) this.ensurePit();
+    if (this.pit) this.pit.visible = out && this.group.visible;
 
     const col = this.top.color.copy(PALETTE.paper).lerp(this.tintColor, 0.85 * tint).lerp(PALETTE.ghost, dim);
     col.lerp(PALETTE.accent, 0.1 * accent + (kind === 'answer' ? 0.6 : kind === 'option' ? 0.18 : 0) * mark + 0.55 * pulse);
@@ -265,6 +286,12 @@ export class Globe {
     this.graticule.raycast = () => {};
     this.root.add(this.graticule);
 
+
+    // Shared by every pit: layered rock walls (seen from inside) and the lava floor.
+    this.pitWall = new THREE.MeshStandardMaterial({ color: 0xc9b9a8, roughness: 0.95, metalness: 0, side: THREE.DoubleSide });
+    patchSide(this.pitWall);
+    this.pitFloor = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0, side: THREE.DoubleSide });
+    patchMagma(this.pitFloor);
 
     this.views = new Map();
     atlas.countries.forEach((c) => {
@@ -675,6 +702,7 @@ export class Globe {
       if (show !== v.group.visible) {
         v.group.visible = show;
         if (show) v.update();
+        else if (v.pit) v.pit.visible = false;
       }
       if (show) vis++;
     }

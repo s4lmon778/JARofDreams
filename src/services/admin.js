@@ -15,7 +15,7 @@ export function levelLabel(level) {
   if (!level) return 'divisions';
   const c = (level.canonical || '').trim();
   if (c && !/^ADM\d$/i.test(c) && !/unknown/i.test(c)) return c.toLowerCase();
-  return `level-${level.adm} divisions`;
+  return `${['', 'first', 'second', 'third', 'fourth', 'fifth'][level.adm] || 'next'}-level divisions`;
 }
 
 /** Singular-ish label for one unit of a level, e.g. "State", "County". */

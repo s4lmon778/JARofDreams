@@ -285,14 +285,30 @@ export function patchOcean(material) {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <color_fragment>', `#include <color_fragment>
         vec2 juv = jarUV(vObj);
+        // Under the land the sea surface is cut away: when a block lifts, you look down
+        // into its pit (walls and a lava floor, drawn separately) instead of a flat skin.
+        if (texture2D(uCover, juv).r > 0.5) discard;
         float jnight = jarNight(vObj);
-        float jcover = texture2D(uCover, juv).r;
-        vec4 jmag = jarMagma(vObj, uTime);
-        float jwater = vFaceW * (1.0 - jcover);
-        diffuseColor.rgb *= mix(jarShadeNight(vFace, jnight, vObj), jmag.rgb, jcover);`)
+        float jcover = 0.0;
+        float jwater = vFaceW;
+        diffuseColor.rgb *= jarShadeNight(vFace, jnight, vObj);`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         roughnessFactor = mix(mix(mix(0.85, 0.5, jwater), 1.0, jnight), 0.95, jcover);`)
-      .replace('#include <emissivemap_fragment>', LIGHTS.replace('(1.0 - uDim * 0.8)', '(1.0 - jwater) * (1.0 - jcover)') + `
-        totalEmissiveRadiance += vec3(1.0, 0.3, 0.04) * jmag.a * 1.6 * jcover + vec3(0.35, 0.06, 0.01) * jcover * 0.25;`);
+      .replace('#include <emissivemap_fragment>', LIGHTS.replace('(1.0 - uDim * 0.8)', '(1.0 - jwater)'));
+  });
+}
+
+/** The floor of a pit left by a lifted block: cooled crust split by glowing, drifting lava. */
+export function patchMagma(material) {
+  patch(material, 'jar-magma', `
+    vFace = vec3(0.0);
+    vFaceW = 0.0;`,
+  (shader) => {
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        vec4 jmag = jarMagma(vObj, uTime);
+        diffuseColor.rgb *= jmag.rgb;`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        totalEmissiveRadiance += vec3(1.0, 0.3, 0.04) * jmag.a * 1.8 + vec3(0.4, 0.07, 0.01) * 0.35;`);
   });
 }
