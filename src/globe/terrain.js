@@ -6,6 +6,8 @@ import { MERGED_STATE_GLSL } from './landbatch.js';
 //   earth-color.jpg   Blue Marble with shaded relief and ocean-floor bathymetry
 //   earth-terrain.png R = land elevation (0..~8.8 km), G = water mask (255 = water)
 //   earth-night.jpg   city lights at night
+//   earth-geo.png     R = sea depth (Natural Earth bathymetry, 0..11 km), G = glow along the
+//                     real tectonic plate boundaries (Bird 2002, PB2002), B = plate id x4
 // The imagery is read as data, not shown as-is: each texel is sorted into a small
 // palette of flat biome colours (forest, grass, savanna, desert, rock, snow) and the
 // sea into three depth bands. Relief comes from lighting the real elevation, and
@@ -25,6 +27,8 @@ export const terrainUniforms = {
   uSun: { value: new THREE.Vector3(0, 0, 1) },
   uNightOn: { value: 1 },
   uCover: { value: null },
+  uGeo: { value: null },
+  uSeaExag: { value: 0.017 }, // how far the deepest trench (11 km) sinks below sea level
 };
 
 function loadImage(url) {
@@ -48,11 +52,17 @@ function texture(img, srgb) {
 
 /** Loads the textures and returns a CPU elevation sampler for the geometry. */
 export async function loadTerrain(base = import.meta.env.BASE_URL) {
-  const [colorImg, terrainImg, nightImg] = await Promise.all([
+  const [colorImg, terrainImg, nightImg, geoImg] = await Promise.all([
     loadImage(base + 'textures/earth-color.jpg'),
     loadImage(base + 'textures/earth-terrain.png'),
     loadImage(base + 'textures/earth-night.jpg').catch(() => null),
+    loadImage(base + 'textures/earth-geo.png').catch(() => null),
   ]);
+  if (geoImg) terrainUniforms.uGeo.value = texture(geoImg, false);
+  else {
+    terrainUniforms.uGeo.value = new THREE.DataTexture(new Uint8Array(4), 1, 1);
+    terrainUniforms.uGeo.value.needsUpdate = true;
+  }
   terrainUniforms.uColor.value = texture(colorImg, true);
   terrainUniforms.uTerrain.value = texture(terrainImg, false);
   terrainUniforms.uNightTex.value = nightImg ? texture(nightImg, false) : new THREE.DataTexture(new Uint8Array(4), 1, 1);
@@ -145,6 +155,7 @@ export function faceted(geo) {
 
 const SHARED = /* glsl */ `
   uniform sampler2D uColor; uniform sampler2D uTerrain; uniform sampler2D uNightTex; uniform sampler2D uCover;
+  uniform sampler2D uGeo; uniform float uSeaExag;
   uniform float uTime; uniform float uBump; uniform float uExag; uniform float uTop;
   #ifdef JAR_MERGED
     // Batched land: per-country state arrives from the vertex shader instead of uniforms.
@@ -174,7 +185,22 @@ const SHARED = /* glsl */ `
     col = mix(col, vec3(0.66, 0.56, 0.45), dryDark * 0.85); // bare rock
     col = mix(col, vec3(0.62, 0.55, 0.50), smoothstep(0.36, 0.5, el) * 0.7); // high mountains
     float snow = max(smoothstep(0.68, 0.8, l) * smoothstep(0.2, 0.08, sat), smoothstep(0.66, 0.78, el));
+    // Keep each region's own colour: the palette sets the family (forest, desert...), the real
+    // imagery shifts it - red outback vs pale Sahara, dark Amazon vs olive taiga, tundra browns.
+    vec3 real = clamp(mix(vec3(l), c, 1.7) * 1.25 + 0.04, 0.0, 1.0);
+    col = mix(col, real, 0.42);
+    // Lowland to highland: plains a touch richer, uplands drier and browner.
+    col = mix(col, col * vec3(1.02, 0.94, 0.86), smoothstep(0.1, 0.32, el) * 0.6);
     return mix(col, vec3(0.96, 0.97, 1.0), snow);
+  }
+  // Sea colour from the real depth in km: shelf, slope, ridge crests and abyssal plains, trenches.
+  vec3 jarSeaDepth(float d) {
+    vec3 c = vec3(0.42, 0.85, 0.94);
+    c = mix(c, vec3(0.24, 0.69, 0.93), smoothstep(0.12, 0.3, d));
+    c = mix(c, vec3(0.13, 0.52, 0.88), smoothstep(0.8, 1.4, d));
+    c = mix(c, vec3(0.09, 0.40, 0.80), smoothstep(2.4, 3.2, d));
+    c = mix(c, vec3(0.06, 0.30, 0.68), smoothstep(4.3, 5.1, d));
+    return mix(c, vec3(0.04, 0.17, 0.48), smoothstep(6.0, 7.2, d));
   }
   vec3 jarSea(float depthLuma) {
     vec3 sea = mix(vec3(0.07, 0.32, 0.78), vec3(0.13, 0.52, 0.95), smoothstep(0.11, 0.14, depthLuma));
@@ -204,22 +230,28 @@ const FRAG_HEAD = /* glsl */ `
     return mix(mix(mix(jhash(i), jhash(i + vec3(1, 0, 0)), f.x), mix(jhash(i + vec3(0, 1, 0)), jhash(i + vec3(1, 1, 0)), f.x), f.y),
                mix(mix(jhash(i + vec3(0, 0, 1)), jhash(i + vec3(1, 0, 1)), f.x), mix(jhash(i + vec3(0, 1, 1)), jhash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
   }
-  // Molten bed under the land: cooled basalt crust split by glowing lava veins that slowly drift.
+  // Molten bed under the land. The big glowing rifts are the REAL tectonic plate boundaries
+  // (where they cross this spot); each plate's crust has its own tone, and only faint cooling
+  // cracks run through the middle of a plate.
   vec4 jarMagma(vec3 p, float t) {
     vec3 q = normalize(p) * 52.0;
+    vec4 geo = texture2D(uGeo, jarUVv(p));
+    float edge = geo.g;                                    // 1 on a plate boundary, fading over ~150 km
+    float plate = jhash(vec3(floor(geo.b * 63.75 + 0.5)));  // a stable random per plate
+    vec3 crust0 = mix(vec3(0.06, 0.045, 0.04), vec3(0.13, 0.075, 0.05), plate);
   #ifdef JAR_LITE
-    // Low quality: three sines instead of two octaves of value noise.
-    float w = sin(q.x * 1.3 + t * 0.2) * sin(q.y * 1.7 - t * 0.15) * sin(q.z * 1.1 + q.x * 0.4);
-    float rl = 1.0 - abs(w);
-    return vec4(mix(vec3(0.08, 0.05, 0.045), vec3(0.3, 0.07, 0.02), rl * rl), clamp(pow(rl, 9.0) * 1.3, 0.0, 1.0));
+    float hot = smoothstep(0.25, 0.85, edge);
+    return vec4(mix(crust0, vec3(0.36, 0.08, 0.02), hot), clamp(hot * 1.3, 0.0, 1.0));
   #endif
     float n1 = jnoise(q + vec3(0.0, t * 0.04, 0.0));
     float n2 = jnoise(q * 2.3 - vec3(t * 0.06, 0.0, t * 0.03));
     float ridge = 1.0 - abs((n1 * 0.68 + n2 * 0.32) * 2.0 - 1.0);
-    float vein = pow(ridge, 11.0);
+    float crack = pow(ridge, 16.0) * 0.18;
+    float rift = smoothstep(0.18, 0.7, edge + (n1 - 0.5) * 0.14);
+    float core = smoothstep(0.72, 0.96, edge + (n2 - 0.5) * 0.1);
     float pulse = 0.82 + 0.18 * sin(t * 1.4 + n1 * 9.0);
-    vec3 crust = mix(vec3(0.07, 0.05, 0.045), vec3(0.28, 0.07, 0.02), pow(ridge, 4.0));
-    return vec4(crust, clamp(vein * pulse * 1.4, 0.0, 1.0));
+    vec3 crust = mix(crust0, vec3(0.28, 0.07, 0.02), max(pow(ridge, 5.0) * 0.22, rift));
+    return vec4(crust, clamp((crack + rift * 0.55 + core * 0.9) * pulse * 1.3, 0.0, 1.0));
   }
   vec2 jarUV(vec3 p) {
     vec3 d = normalize(p);
@@ -335,24 +367,32 @@ export function patchSide(material) {
       vec3 strata = jd < 0.004 ? turf : jd < 0.018 ? soil : jd < 0.04 ? rock : deep;
       strata = mix(strata, vec3(jarLuma(strata)) * 0.8 + 0.18, uDim * 0.8);
       diffuseColor.rgb *= jarShadeNight(strata, jarNight(vObj) * 0.8, vObj);
-      float jheat = smoothstep(0.042, 0.06, jd) * (1.0 - uDim * 0.7);`)
+      float jheat = smoothstep(0.042, 0.06, jd) * (1.0 - uDim * 0.7);
+      // Where a real plate boundary runs through the block, its side shows a glowing fault.
+      float jfault = smoothstep(0.75, 0.97, texture2D(uGeo, juv).g) * smoothstep(0.003, 0.012, jd) * (1.0 - uDim * 0.8);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.05, 0.02), jfault * 0.7);`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        totalEmissiveRadiance += vec3(1.0, 0.33, 0.05) * jheat * (0.55 + 0.25 * sin(uTime * 1.3 + length(vObj) * 400.0));`);
+        totalEmissiveRadiance += vec3(1.0, 0.33, 0.05) * (jheat * (0.55 + 0.25 * sin(uTime * 1.3 + length(vObj) * 400.0)) + jfault * 0.9);`);
   });
 }
 
-/** Sea: faceted, three depth bands from the bathymetry, islands in the land palette, magma under the land. */
+/**
+ * Sea: the real sea floor. Each vertex sinks by the measured depth (shelves, ridges, trenches,
+ * exaggerated like the land) and each facet takes the colour of its depth band. Magma under the land.
+ */
 export function patchOcean(material) {
-  patch(material, 'jar-ocean-lp2', `
+  patch(material, 'jar-ocean-lp3', `
     vec2 jv = jarUVv(aCenter);
-    vec3 jraw = texture2D(uColor, jv).rgb;
     vec4 jter = texture2D(uTerrain, jv);
     ${FACET}
+    // Depth at this corner (shared by every face that meets here, so the surface stays closed).
+    float jdv = texture2D(uGeo, jarUVv(position)).r;
+    transformed *= 1.0 - jdv * uSeaExag;
     // Sea facets are always sea: the land is drawn by the blocks, and a facet touching the
     // coast becomes shallow-shelf turquoise instead of a stray wedge of land colour.
     float w = smoothstep(0.35, 0.65, jter.g);
-    float depth = mix(0.5, dot(jraw, vec3(0.2, 0.3, 0.5)), w);
-    vFace = jarSea(depth) * jshade;
+    float dkm = texture2D(uGeo, jv).r * 11.0 * w;
+    vFace = jarSeaDepth(dkm) * (0.94 + 0.06 * jshade);
     vFaceW = 1.0;`,
   (shader) => {
     shader.fragmentShader = shader.fragmentShader

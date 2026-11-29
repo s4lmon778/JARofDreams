@@ -2,9 +2,9 @@
 // render resolution (dynamic resolution) to hold ~60 fps, stepping the tier down if even the
 // lowest resolution isn't enough.
 export const TIERS = {
-  low: { cap: 1.0, min: 0.5, shadows: false, map: 0, lite: true, rings: false, satEvery: 4, labelEvery: 2, comets: 3 },
-  medium: { cap: 1.25, min: 0.6, shadows: true, map: 1024, lite: false, rings: true, satEvery: 2, labelEvery: 1, comets: 5 },
-  high: { cap: 2.0, min: 1.0, shadows: true, map: 2048, lite: false, rings: true, satEvery: 1, labelEvery: 1, comets: 6 },
+  low: { cap: 1.0, min: 0.5, shadows: false, map: 0, lite: true, rings: false, satEvery: 4, labelEvery: 2, comets: 3, sea: 30 },
+  medium: { cap: 1.25, min: 0.6, shadows: true, map: 1024, lite: false, rings: true, satEvery: 2, labelEvery: 1, comets: 5, sea: 52 },
+  high: { cap: 2.0, min: 1.0, shadows: true, map: 2048, lite: false, rings: true, satEvery: 1, labelEvery: 1, comets: 6, sea: 72 },
 };
 export const ORDER = ['low', 'medium', 'high'];
 

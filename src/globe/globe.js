@@ -34,7 +34,8 @@ export const R_BOTTOM = 0.962;
 const PIT_FLOOR = 0.952; // how deep the hole goes when a block is ripped out (~300 km at map scale, exaggerated)
 const PIT_RIM = 1.0012;
 export const R_TOP = 1.024;
-const CURVE_RES = 2.5;
+const CURVE_RES = 1.0; // degrees between vertices on land tops: enough to carry real mountain ranges
+const PIT_RES = 3; // pits are walls and a molten floor: no relief to carry, so keep them cheap to build
 const DEG = Math.PI / 180;
 
 const _a = new THREE.Vector3();
@@ -143,7 +144,7 @@ class CountryView {
     if (this.pit) return this.pit;
     const g = new THREE.Group();
     for (const land of this.c.lands) {
-      const geo = new ConicPolygonGeometry(land.coords, PIT_FLOOR, PIT_RIM, true, false, true, CURVE_RES);
+      const geo = new ConicPolygonGeometry(land.coords, PIT_FLOOR, PIT_RIM, true, false, true, PIT_RES);
       const mesh = new THREE.Mesh(geo, [this.globe.pitWall, this.globe.pitFloor]);
       mesh.receiveShadow = true;
       mesh.raycast = () => {};
@@ -309,8 +310,10 @@ export class Globe {
     this.oceanMat = new THREE.MeshStandardMaterial({ color: PALETTE.ocean, roughness: 0.4, metalness: 0 });
     buildCoverMask(atlas.countries.map((c) => c.feature));
     patchOcean(this.oceanMat);
-    // A faceted icosphere: each triangle of sea is one flat colour (the low-poly look).
-    this.ocean = new THREE.Mesh(faceted(new THREE.IcosahedronGeometry(1, 18)), this.oceanMat);
+    // A faceted icosphere: each triangle of sea is one flat colour (the low-poly look). Its
+    // detail follows the quality tier (finer shows more of the real sea floor).
+    this.ocean = new THREE.Mesh(faceted(new THREE.IcosahedronGeometry(1, 30)), this.oceanMat);
+    this.oceanDetail = 30;
     this.ocean.receiveShadow = true;
     this.ocean.userData.ocean = true;
     this.root.add(this.ocean);
@@ -829,6 +832,11 @@ export class Globe {
       if (this.key.shadow.map) { this.key.shadow.map.dispose(); this.key.shadow.map = null; }
     }
     setLite(T.lite);
+    if (this.ocean && T.sea !== this.oceanDetail) {
+      this.ocean.geometry.dispose();
+      this.ocean.geometry = faceted(new THREE.IcosahedronGeometry(1, T.sea));
+      this.oceanDetail = T.sea;
+    }
     this.fleet.setRings(T.rings);
     this.satellites.maxComets = T.comets;
     this.satEvery = T.satEvery;
