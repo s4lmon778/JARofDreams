@@ -77,6 +77,7 @@ class App {
   onLangChange() {
     this.applyLang();
     this.search.applyLang();
+    this.setDockMin(this.dockMin, false);
     this.renderQuality();
     this.renderCrumbs();
     this.focusLabels();
@@ -466,7 +467,11 @@ class App {
       else if (act === 'iss') this.selectSat(this.globe.fleet.items.find((i) => i.sat.id === 25544));
       else if (act === 'night') this.setNight(!this.nightOn);
       else if (act === 'facts') this.openTab('facts');
+      else if (act === 'dockmin') this.setDockMin(!this.dockMin);
     });
+    let min = false;
+    try { min = localStorage.getItem('jar.dockmin') === '1'; } catch { /* ignore */ }
+    this.setDockMin(min, false);
     $('#crumbs').addEventListener('click', (e) => {
       const b = e.target.closest('[data-key]');
       if (!b) return;
@@ -529,6 +534,20 @@ class App {
       this.toast(`Riding with ${item.sat.name}. Try 60× time to watch day turn to night. Esc to get off.`);
     }
     this.satCard.render();
+  }
+
+  /** Folds the bottom toolbar down to a single small button (and back). */
+  setDockMin(on, save = true) {
+    this.dockMin = on;
+    document.body.classList.toggle('dock-min', on);
+    const b = document.querySelector('[data-act="dockmin"]');
+    if (b) {
+      b.setAttribute('aria-expanded', String(!on));
+      b.title = on ? 'Show the toolbar (B)' : 'Hide the toolbar (B)';
+      b.querySelector('[data-docklabel]').textContent = t(on ? 'tools' : 'hideBar');
+    }
+    if (on) { document.getElementById('langmenu').hidden = true; document.getElementById('qmenu').hidden = true; }
+    if (save) try { localStorage.setItem('jar.dockmin', on ? '1' : '0'); } catch { /* ignore */ }
   }
 
   setNight(on) {
@@ -758,6 +777,7 @@ class App {
       else if (e.key === 'i') this.selectSat(this.globe.fleet.items.find((x) => x.sat.id === 25544));
       else if (e.key === 'd') this.setNight(!this.nightOn);
       else if (e.key === 'f') this.openTab('facts');
+      else if (e.key === 'b') this.setDockMin(!this.dockMin);
     });
     window.addEventListener('resize', () => {
       if (this.focus.level !== 'world' || this.mode === 'game') this.globe.setInset(...this.panelInset());

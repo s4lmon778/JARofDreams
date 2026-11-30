@@ -31,6 +31,8 @@ const ROWS = {
   searchGo: ['Go', '前往', 'Ir', 'जाएँ', 'انتقال', 'Ir', 'Aller', 'Перейти', '移動', 'Hin'],
   searching: ['Searching towns and places…', '正在搜索城镇和地点…', 'Buscando pueblos y lugares…', 'कस्बे और जगहें खोज रहे हैं…', 'جارٍ البحث عن البلدات والأماكن…', 'Procurando cidades e lugares…', 'Recherche de villes et lieux…', 'Ищем города и места…', '町や場所を検索中…', 'Suche Orte…'],
   searchNone: ['Nothing found by that name.', '找不到该名称。', 'No se encontró nada con ese nombre.', 'उस नाम से कुछ नहीं मिला।', 'لم يُعثر على شيء بهذا الاسم.', 'Nada encontrado com esse nome.', 'Rien trouvé sous ce nom.', 'Ничего не найдено.', 'その名前は見つかりません。', 'Nichts gefunden.'],
+  hideBar: ['Hide', '隐藏', 'Ocultar', 'छिपाएँ', 'إخفاء', 'Ocultar', 'Masquer', 'Скрыть', '隠す', 'Ausblenden'],
+  tools: ['Tools', '工具', 'Herramientas', 'टूल', 'الأدوات', 'Ferramentas', 'Outils', 'Инструменты', 'ツール', 'Werkzeuge'],
   capital: ['Capital', '首都', 'Capital', 'राजधानी', 'العاصمة', 'Capital', 'Capitale', 'Столица', '首都', 'Hauptstadt'],
   population: ['Population', '人口', 'Población', 'जनसंख्या', 'السكان', 'População', 'Population', 'Население', '人口', 'Bevölkerung'],
   gdp: ['GDP per person', '人均GDP', 'PIB per cápita', 'प्रति व्यक्ति GDP', 'الناتج المحلي للفرد', 'PIB per capita', 'PIB par habitant', 'ВВП на душу', '1人あたりGDP', 'BIP pro Kopf'],
