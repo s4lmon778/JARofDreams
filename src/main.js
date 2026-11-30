@@ -111,6 +111,7 @@ class App {
     const m = document.getElementById('qmenu');
     if (!m.hidden) { m.hidden = true; return; }
     document.getElementById('langmenu').hidden = true;
+    this.closeSatMenu();
     const opts = [['auto', 'qAuto', 'qAutoD'], ['low', 'qLow', 'qLowD'], ['medium', 'qMedium', 'qMediumD'], ['high', 'qHigh', 'qHighD']];
     m.innerHTML = `<div class="kicker">${t('quality')}</div>` + opts.map(([q, k, d]) => `<button role="menuitemradio" aria-checked="${this.globe.quality === q}" class="lm qm ${this.globe.quality === q ? 'on' : ''}" data-q="${q}"><span><b>${t(k)}</b><small>${t(d)}</small></span></button>`).join('');
     m.hidden = false;
@@ -126,8 +127,53 @@ class App {
     });
   }
 
+  /** The satellites button opens upward into a list of every tracked satellite, grouped by job. */
+  toggleSatMenu() {
+    const m = document.getElementById('satmenu');
+    if (!m.hidden) return this.closeSatMenu();
+    document.getElementById('langmenu').hidden = true;
+    document.getElementById('qmenu').hidden = true;
+    const items = this.globe.fleet.items;
+    const GROUPS = [['station', 'Space stations'], ['telescope', 'Telescopes'], ['earth', 'Earth watchers'], ['weather', 'Weather'], ['navigation', 'Navigation']];
+    const known = new Set(GROUPS.map(([k]) => k));
+    const groups = [...GROUPS, ...[...new Set(items.map((i) => i.sat.kind))].filter((k) => !known.has(k)).map((k) => [k, k[0].toUpperCase() + k.slice(1)])];
+    const sel = this.satCard.item;
+    const row = (it) => {
+      const alt = it.info ? `${Math.round(it.info.alt).toLocaleString('en-US')} km` : '';
+      return `<button role="menuitemradio" aria-checked="${it === sel}" class="lm qm ${it === sel ? 'on' : ''}" data-sat="${it.sat.id}"><span><b>${esc(it.sat.name)}</b>${it.sat.full && it.sat.full !== it.sat.name ? `<small>${esc(it.sat.full)}</small>` : it.sat.note ? `<small>${esc(it.sat.note)}</small>` : ''}</span><code>${alt}</code></button>`;
+    };
+    m.innerHTML = `<div class="kicker">${t('sats')} · ${items.length}</div>` + (items.length
+      ? groups.map(([k, label]) => {
+        const list = items.filter((i) => i.sat.kind === k);
+        return list.length ? `<div class="sm-h">${label}</div>${list.map(row).join('')}` : '';
+      }).join('')
+      : '<p class="muted sm-h">Loading satellites…</p>');
+    m.hidden = false;
+    const btn = document.querySelector('[data-act="sats"]');
+    btn?.setAttribute('aria-expanded', 'true');
+    // Open straight above the button, kept on screen.
+    if (btn) { const r = btn.getBoundingClientRect(), half = m.offsetWidth / 2 + 12; m.style.left = Math.min(window.innerWidth - half, Math.max(half, r.left + r.width / 2)) + 'px'; }
+    m.onclick = (e) => {
+      const b = e.target.closest('[data-sat]');
+      if (!b) return;
+      this.closeSatMenu();
+      this.selectSat(items.find((i) => String(i.sat.id) === b.dataset.sat));
+    };
+    setTimeout(() => {
+      const away = (e) => { if (!m.contains(e.target) && !e.target.closest('[data-act="sats"]')) { this.closeSatMenu(); document.removeEventListener('pointerdown', away, true); } };
+      document.addEventListener('pointerdown', away, true);
+    });
+  }
+
+  closeSatMenu() {
+    const m = document.getElementById('satmenu');
+    if (m) m.hidden = true;
+    document.querySelector('[data-act="sats"]')?.setAttribute('aria-expanded', 'false');
+  }
+
   toggleLangMenu() {
     document.getElementById('qmenu').hidden = true;
+    this.closeSatMenu();
     const m = document.getElementById('langmenu');
     if (!m.hidden) { m.hidden = true; return; }
     m.innerHTML = `<div class="kicker">${t('language')}</div>` + LANGS.map((l) => `<button role="menuitemradio" aria-checked="${l.code === getLang()}" class="lm ${l.code === getLang() ? 'on' : ''}" data-lang="${l.code}" lang="${l.code}"><span>${l.name}</span><code>${l.code.toUpperCase()}</code></button>`).join('');
@@ -464,7 +510,7 @@ class App {
       else if (act === 'news') this.openTab('news');
       else if (act === 'lang') this.toggleLangMenu();
       else if (act === 'quality') this.toggleQualityMenu();
-      else if (act === 'iss') this.selectSat(this.globe.fleet.items.find((i) => i.sat.id === 25544));
+      else if (act === 'sats') this.toggleSatMenu();
       else if (act === 'night') this.setNight(!this.nightOn);
       else if (act === 'facts') this.openTab('facts');
       else if (act === 'dockmin') this.setDockMin(!this.dockMin);
@@ -546,7 +592,7 @@ class App {
       b.title = on ? 'Show the toolbar (B)' : 'Hide the toolbar (B)';
       b.querySelector('[data-docklabel]').textContent = t(on ? 'tools' : 'hideBar');
     }
-    if (on) { document.getElementById('langmenu').hidden = true; document.getElementById('qmenu').hidden = true; }
+    if (on) { document.getElementById('langmenu').hidden = true; document.getElementById('qmenu').hidden = true; this.closeSatMenu(); }
     if (save) try { localStorage.setItem('jar.dockmin', on ? '1' : '0'); } catch { /* ignore */ }
   }
 
@@ -761,6 +807,7 @@ class App {
       const typing = ['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName);
       if (e.key === 'Escape') {
         if (this.modalOpen) return this.closeModal();
+        if (!document.getElementById('satmenu').hidden) return this.closeSatMenu();
         if (this.globe.riding) return this.toggleRide();
         if (this.satCard.item) return this.closeSat();
         if (typing) return document.activeElement.blur();

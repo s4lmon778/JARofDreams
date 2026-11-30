@@ -692,3 +692,11 @@ body.busy, body.busy canvas { cursor: progress !important; }
   .dock-min .panel, .dock-min .wxlegend, .dock-min .tourpill, .dock-min .satcard { bottom: 56px; }
   .dock-min .panel { height: calc(50vh - 56px); }
 }
+
+/* ---------------------------------------------------------------- satellites drop-up */
+.satmenu { max-height: min(460px, calc(100vh - 140px)); overflow-y: auto; }
+.satmenu .sm-h { font-family: var(--mono); font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); padding: 8px 10px 2px; }
+.satmenu .qm { justify-content: space-between; }
+.satmenu .qm code { flex: none; }
+.tool .caret { font-style: normal; font-size: 8px; opacity: 0.7; }
+.tool[aria-expanded="true"] { background: rgba(23, 33, 43, 0.08); color: var(--ink); }

@@ -33,6 +33,7 @@ const ROWS = {
   searchNone: ['Nothing found by that name.', '找不到该名称。', 'No se encontró nada con ese nombre.', 'उस नाम से कुछ नहीं मिला।', 'لم يُعثر على شيء بهذا الاسم.', 'Nada encontrado com esse nome.', 'Rien trouvé sous ce nom.', 'Ничего не найдено.', 'その名前は見つかりません。', 'Nichts gefunden.'],
   hideBar: ['Hide', '隐藏', 'Ocultar', 'छिपाएँ', 'إخفاء', 'Ocultar', 'Masquer', 'Скрыть', '隠す', 'Ausblenden'],
   tools: ['Tools', '工具', 'Herramientas', 'टूल', 'الأدوات', 'Ferramentas', 'Outils', 'Инструменты', 'ツール', 'Werkzeuge'],
+  sats: ['Satellites', '卫星', 'Satélites', 'उपग्रह', 'الأقمار', 'Satélites', 'Satellites', 'Спутники', '衛星', 'Satelliten'],
   capital: ['Capital', '首都', 'Capital', 'राजधानी', 'العاصمة', 'Capital', 'Capitale', 'Столица', '首都', 'Hauptstadt'],
   population: ['Population', '人口', 'Población', 'जनसंख्या', 'السكان', 'População', 'Population', 'Население', '人口', 'Bevölkerung'],
   gdp: ['GDP per person', '人均GDP', 'PIB per cápita', 'प्रति व्यक्ति GDP', 'الناتج المحلي للفرد', 'PIB per capita', 'PIB par habitant', 'ВВП на душу', '1人あたりGDP', 'BIP pro Kopf'],
