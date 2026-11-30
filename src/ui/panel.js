@@ -26,10 +26,12 @@ export class Panel {
     this.newsFilter = 'all';
     this.english = false;
     this.news = new Map();
+    this.place = null; // a searched city or town inside the country: weather and news are for it
     el.addEventListener('click', (e) => this.onClick(e));
   }
 
   show(node, level) {
+    this.place = null;
     this.node = node;
     this.level = level;
     this.el.hidden = false;
@@ -70,6 +72,7 @@ export class Panel {
         </div>
         <button class="icon close" data-act="close" aria-label="${t('close')}">×</button>
       </header>
+      ${this.place ? `<div class="p-place"><span class="pin-dot"></span><span><b>${esc(this.place.name)}</b> <span class="muted">${(this.tab === 'weather' || this.tab === 'news') ? 'weather and news are for this place' : 'searched place'}</span></span><button class="chip" data-act="unplace">All of ${esc(placeName(n))}</button></div>` : ''}
       <nav class="tabs" role="tablist">
         ${TABS.map(([tb, label]) => `<button role="tab" class="tab ${this.tab === tb ? 'on' : ''}" data-tab="${tb}">${t(label)}${tb === 'jar' ? `<span class="badge" data-badge>${jarCount(n.key) || ''}</span>` : ''}</button>`).join('')}
       </nav>
@@ -225,9 +228,10 @@ export class Panel {
           </button>`).join('')}</div>`;
       return;
     }
+    const P = this.place;
     const isUnit = n.kind === 'unit';
-    const ll = isUnit ? [n.centroid[1], n.centroid[0]] : n.meta.capLatLng || n.meta.latlng || [n.centroid[1], n.centroid[0]];
-    const where = isUnit ? n.name : n.meta.capital || n.name;
+    const ll = P ? [P.lat, P.lon] : isUnit ? [n.centroid[1], n.centroid[0]] : n.meta.capLatLng || n.meta.latlng || [n.centroid[1], n.centroid[0]];
+    const where = P ? P.name : isUnit ? n.name : n.meta.capital || n.name;
     body.innerHTML = `<p class="muted">Loading forecast for ${esc(where)}…</p>`;
     try {
       const f = await loadForecast(ll[0], ll[1], isUnit ? n.country.id : n.id);
@@ -242,7 +246,7 @@ export class Panel {
       body.innerHTML = `
         <div class="wx-now">
           <div class="wx-icon">${icon}</div>
-          <div><div class="wx-temp">${deg(c.temperature_2m)}</div><div class="wx-label">${esc(label)} in ${esc(f.snapshot && isUnit ? n.country.meta.capital || n.country.name : where)}${isUnit && !f.snapshot ? ' (centre)' : ''}</div></div>
+          <div><div class="wx-temp">${deg(c.temperature_2m)}</div><div class="wx-label">${esc(label)} in ${esc(f.snapshot && (isUnit || P) ? (isUnit ? n.country : n).meta.capital || (isUnit ? n.country : n).name : where)}${isUnit && !P && !f.snapshot ? ' (centre)' : ''}</div></div>
         </div>
         <div class="grid">
           ${this.readout(t('feels'), deg(c.apparent_temperature))}
@@ -259,7 +263,7 @@ export class Panel {
             <span class="wx-hl">${deg(d.lo)} / ${deg(d.hi)}</span>
             <span class="muted">${d.p != null ? d.p + '%' : ''}</span>
           </div>`).join('')}</div>
-        <p class="src">${f.snapshot ? `Open-Meteo forecast for the capital, fetched ${esc(new Date(f.snapshot).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }))} (live weather is busy right now)` : 'Open-Meteo · capital coordinates from the World Bank'}</p>`;
+        <p class="src">${f.snapshot ? `Open-Meteo forecast for the capital, fetched ${esc(new Date(f.snapshot).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }))} (live weather is busy right now)` : 'Open-Meteo · ' + (P ? 'searched place' : isUnit ? 'centre of the area' : 'capital coordinates from the World Bank')}</p>`;
     } catch (err) {
       if (this.node === n) body.innerHTML = `<p class="muted">Weather is unavailable right now (${esc(err.message)}).</p>`;
     }
@@ -272,13 +276,16 @@ export class Panel {
       const st = { gdelt: null, desk: null, wiki: null, err: {} };
       this.news.set(key, st);
       const app = this.app;
-      const done = () => { if (this.node === n && this.tab === 'news') this.drawNews(n); };
+      const done = () => { if (this.node && this.subject(this.node) === n && this.tab === 'news') this.drawNews(n); };
       loadDesk().then(() => { st.desk = deskFor(n, app.atlas); done(); });
       wikiFor(n, app.atlas).then((r) => { st.wiki = r; }, (e) => { st.wiki = []; st.err.wiki = e.message; }).then(done);
       gdeltFor(n, app.atlas, { english: this.english }).then((r) => { st.gdelt = r; }, (e) => { st.gdelt = []; st.err.gdelt = e.message; }).then(done);
     }
     return this.news.get(key);
   }
+
+  /** What the news is about: the searched place if there is one, else the panel's place. */
+  subject(n) { return this.place && this.node === n ? this.place.node : n; }
 
   newsTab(body, n) {
     body.innerHTML = `
@@ -289,7 +296,7 @@ export class Panel {
       <p class="muted nf-sum" data-sum>Gathering stories…</p>
       <div class="news-list" data-list></div>
       <p class="src" data-src></p>`;
-    this.drawNews(n);
+    this.drawNews(this.subject(n));
   }
 
   drawNews(n) {
@@ -384,6 +391,7 @@ export class Panel {
     const act = e.target.closest('[data-act]')?.dataset.act;
     if (act === 'close') this.app.go(this.app.atlas.world);
     else if (act === 'up') this.app.up();
+    else if (act === 'unplace') { this.place = null; this.app.labels.remove('search:spot'); this.render(); }
     else if (act === 'pieces') this.app.go(this.node, 'pieces');
     else if (act === 'break') this.app.breakDown(this.node);
     else if (act === 'assemble') this.app.go(this.node.kind === 'unit' ? this.node.country : this.node, 'country');

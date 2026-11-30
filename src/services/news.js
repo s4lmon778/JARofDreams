@@ -91,8 +91,11 @@ export function deskFor(node, atlas) {
   if (!desk) return [];
   if (node.kind === 'unit') {
     const re = unitRegex(node);
+    // A searched town's name is often also a surname or a word ("Lyon", "Reading"): keep a story
+    // only if it comes from that country's outlets or also names the country.
+    const home = node.place ? countryRegex(node.country) : null;
     return desk.items
-      .filter((i) => re.test(i.title + ' ' + i.summary))
+      .filter((i) => re.test(i.title + ' ' + i.summary) && (!home || i.src.country === node.country.id || home.test(i.title + ' ' + i.summary)))
       .map((i) => ({ kind: 'desk', title: i.title, link: i.link, summary: i.summary, t: i.t, source: i.src.name, where: i.src.country || i.src.region }));
   }
   const members = membersOf(node, atlas);
@@ -240,7 +243,11 @@ export async function wikiFor(node, atlas) {
   const days = [0, 1, 2].map((d) => new Date(Date.now() - d * 864e5));
   const all = (await Promise.all(days.map((d) => currentEventsDay(d).catch(() => [])))).flat();
   if (node.kind === 'world') return all;
-  if (node.kind === 'unit') { const re = unitRegex(node); return all.filter((e) => re.test(e.title + ' ' + e.topic)); }
+  if (node.kind === 'unit') {
+    const re = unitRegex(node);
+    const home = node.place ? countryRegex(node.country) : null;
+    return all.filter((e) => re.test(e.title + ' ' + e.topic) && (!home || home.test(e.title + ' ' + e.topic)));
+  }
   const members = membersOf(node, atlas);
   const res = members.map(countryRegex);
   return all.filter((e) => res.some((r) => r.test(e.title + ' ' + e.topic)));

@@ -18,6 +18,7 @@ import { account } from './services/account.js';
 import { loadIndicators } from './services/worldbank.js';
 import { loadGlobalWeather, describe } from './services/weather.js';
 import { RideGuide } from './ui/rideguide.js';
+import { Search } from './ui/search.js';
 import { loadDesk } from './services/news.js';
 import { loadSatellites } from './services/sats.js';
 import { nextLevel, childrenOf, unitPath, getUnit, levelLabel, unitLabel, adminLevels } from './services/admin.js';
@@ -40,6 +41,7 @@ class App {
     this.tour = new Tour(this);
     this.satCard = new SatCard(this);
     this.stats = new Stats(this);
+    this.search = new Search(this);
     this.nightOn = true;
     this.mode = 'explore';
     this.explode = 0.5;
@@ -74,6 +76,7 @@ class App {
 
   onLangChange() {
     this.applyLang();
+    this.search.applyLang();
     this.renderQuality();
     this.renderCrumbs();
     this.focusLabels();
@@ -209,6 +212,7 @@ class App {
   go(node, level = node.kind) {
     if (this.cutawayOn) this.setCutaway(false);
     if (node.kind === 'world') level = 'world';
+    this.labels.remove('search:spot');
     this.focus = { level, node, explode: this.explode };
     if (level === 'world') { this.panel.hide(); this.globe.setInset(0, 0); }
     else { this.globe.setInset(...this.panelInset()); this.panel.show(node, level); }
@@ -266,6 +270,7 @@ class App {
     if (this.cutawayOn) this.setCutaway(false);
     const country = X.kind === 'country' ? X : X.country;
     const path = X.kind === 'unit' ? unitPath(X) : [];
+    this.labels.remove('search:spot');
     this.focus = { level: mode, node: X, explode: this.explode };
     const nodes = mode === 'parts' ? [country, ...path] : [country, ...path.slice(0, -1)];
     this.globe.setInset(...this.panelInset());
